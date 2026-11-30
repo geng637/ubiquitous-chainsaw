@@ -1,0 +1,22 @@
+# Unity
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Mm]emoryCaptures/
+[Pp]ackageCache/
+UserSettings/
+
+# 打包
+[Bb]uild/
+[Bb]uilds/
+[Ee]xportedObj/
+
+# VS
+*.csproj
+*.sln
+*.user
+*.suo
+*.tmp
+*.pdb
+*.mdb

@@ -1,0 +1,4 @@
+repository "轮回牌局@tj_ddym12138@cloud.cn"
+  path "/"
+    br "/main"
+    co "/main"

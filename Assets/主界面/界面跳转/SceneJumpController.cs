@@ -1,0 +1,112 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// 通用场景跳转控制器（界面跳转）。
+/// 用法：挂在按钮所在的 GameObject 上，把 Button 的 OnClick 绑定到 JumpToTargetScene()，
+/// 目标场景名在 Inspector 的「目标场景」中填写。
+/// 以后新增其他界面跳转时，直接复用本组件、改一下场景名即可，无需再写新脚本；
+/// 也可以在任意脚本中调用静态方法 SceneJumpController.JumpToScene("场景名")。
+/// </summary>
+[DisallowMultipleComponent]
+public class SceneJumpController : MonoBehaviour
+{
+    [Header("目标场景")]
+    [Tooltip("要跳转到的场景名称，必须与 Build Settings 场景列表中的名称一致")]
+    [SerializeField] private string targetSceneName = "CharacterSelect";
+
+    [Tooltip("点击后延迟多少秒再跳转，0 表示立即跳转（可用于播放点击音效 / 动画）")]
+    [Min(0f)]
+    [SerializeField] private float jumpDelay = 0f;
+
+    private bool _isJumping;
+
+    void Awake()
+    {
+        Debug.Log("[SceneJumpController] Awake on " + gameObject.name
+                  + " → targetScene=\"" + targetSceneName
+                  + "\" jumpDelay=" + jumpDelay, this);
+    }
+
+    /// <summary>目标场景名，运行时修改后下次点击生效。</summary>
+    public string TargetSceneName
+    {
+        get { return targetSceneName; }
+        set { targetSceneName = value; }
+    }
+
+    /// <summary>是否已触发跳转，用于防止重复点击。</summary>
+    public bool IsJumping
+    {
+        get { return _isJumping; }
+    }
+
+    /// <summary>
+    /// 跳转到 Inspector 中配置的目标场景。
+    /// 在 Button 的 OnClick 列表中绑定本方法即可。
+    /// </summary>
+    public void JumpToTargetScene()
+    {
+        Debug.Log("[SceneJumpController] JumpToTargetScene() 被调用 → \""
+                  + targetSceneName + "\"", this);
+        JumpTo(targetSceneName, jumpDelay);
+    }
+
+    /// <summary>
+    /// 跳转到指定场景（供 UnityEvent 传参或代码调用）。
+    /// </summary>
+    public void JumpTo(string sceneName)
+    {
+        JumpTo(sceneName, jumpDelay);
+    }
+
+    /// <summary>
+    /// 跳转到指定场景，可自定义延迟时间。
+    /// </summary>
+    public void JumpTo(string sceneName, float delay)
+    {
+        if (_isJumping) return;
+
+        if (string.IsNullOrWhiteSpace(sceneName))
+        {
+            Debug.LogWarning("[SceneJumpController] 目标场景名为空，已取消跳转。", this);
+            return;
+        }
+
+        _isJumping = true;
+
+        if (delay > 0f)
+            StartCoroutine(JumpAfterDelay(sceneName, delay));
+        else
+            LoadScene(sceneName);
+    }
+
+    private IEnumerator JumpAfterDelay(string sceneName, float delay)
+    {
+        yield return new WaitForSecondsRealtime(delay);
+        LoadScene(sceneName);
+    }
+
+    private void LoadScene(string sceneName)
+    {
+        // 场景未加入 Build Settings 时给出明确提示，而不是静默失败
+        if (!Application.CanStreamedLevelBeLoaded(sceneName))
+        {
+            Debug.LogError("[SceneJumpController] 场景 \"" + sceneName + "\" 未加入 Build Settings，无法跳转。", this);
+            _isJumping = false;
+            return;
+        }
+
+        SceneManager.LoadScene(sceneName);
+    }
+
+    /// <summary>
+    /// 静态便捷方法，任意脚本中都可以直接调用，例如：
+    /// SceneJumpController.JumpToScene("CharacterSelect");
+    /// </summary>
+    public static void JumpToScene(string sceneName)
+    {
+        SceneManager.LoadScene(sceneName);
+    }
+}
