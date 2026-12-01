@@ -132,6 +132,7 @@ GameObject:
   m_Component:
   - component: {fileID: 292576690}
   - component: {fileID: 292576691}
+  - component: {fileID: 292576692}
   m_Layer: 0
   m_Name: MapController
   m_TagString: Untagged
@@ -183,6 +184,19 @@ MonoBehaviour:
   dotRadius: 2.4
   dotSpacing: 12
   lineColor: {r: 0.93, g: 0.84, b: 0.66, a: 0.95}
+--- !u!114 &292576692
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 292576689}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cae2c2ebb81704e4ea8ae8f420fcfa4f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  battleSceneName: NormalStage
 --- !u!1 &788868243
 GameObject:
   m_ObjectHideFlags: 0

@@ -11,4 +11,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/CharacterSelect.unity
     guid: 2ef681f84d4a15a48a9a4a114a71c157
+  - enabled: 1
+    path: Assets/Scenes/NormalStage.unity
+    guid: 265af50a12b026641bd38f3f13f211ec
+  - enabled: 1
+    path: Assets/Scenes/MapScreen.unity
+    guid: 9b7a61eaae71fe847a261529a36cc595
   m_configObjects: {}

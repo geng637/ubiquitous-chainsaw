@@ -44,6 +44,9 @@ public class CharacterSelectSwitcher : MonoBehaviour
     [Tooltip("缩放过渡时长（秒），0 表示瞬间切换")]
     public float scaleDuration = 0.12f;
 
+    /// <summary>当前选中的分类下标（0=女生，1=男生，2=未知）。</summary>
+    public int CurrentIndex { get; private set; }
+
     private Coroutine _scaleRoutine;
 
     void Start()
@@ -64,6 +67,8 @@ public class CharacterSelectSwitcher : MonoBehaviour
     public void Select(int index)
     {
         if (categories == null || index < 0 || index >= categories.Length) return;
+
+        CurrentIndex = index;
 
         for (int i = 0; i < categories.Length; i++)
         {

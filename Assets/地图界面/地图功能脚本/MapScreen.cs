@@ -62,7 +62,11 @@ public class MapScreen : MonoBehaviour
         ClearGenerated();
         _currentNode = null;
 
-        int usedSeed = seed != 0 ? seed : Environment.TickCount;
+        int usedSeed = BattleRunState.MapSeed != 0
+            ? BattleRunState.MapSeed
+            : (seed != 0 ? seed : Environment.TickCount);
+        BattleRunState.MapSeed = usedSeed;
+
         _graph = MapGenerator.Generate(usedSeed);
         Debug.Log("[MapScreen] 地图生成完成 seed=" + usedSeed + "（把 seed 填成该值可复现）");
 
@@ -70,6 +74,42 @@ public class MapScreen : MonoBehaviour
         CreateLines();
         RunSelfCheck();
         InitializeProgression();
+        RestoreProgression();
+    }
+
+    /// <summary>从一局游戏的状态里恢复已走过的进度（战斗返回地图时使用）。</summary>
+    private void RestoreProgression()
+    {
+        if (BattleRunState.CurrentNodeId < 0) return;
+
+        foreach (var pair in _views)
+        {
+            bool visited = BattleRunState.VisitedNodeIds.Contains(pair.Key);
+            pair.Value.SetVisited(visited);
+            pair.Value.SetUnlocked(false);
+        }
+
+        MapNodeData current = _graph.GetNode(BattleRunState.CurrentNodeId);
+        if (current == null) return;
+
+        if (current.Type == MapNodeType.Boss)
+        {
+            _currentNode = null;
+            return;
+        }
+
+        _currentNode = current;
+        _views[current.Id].SetVisited(true);
+
+        for (int i = 0; i < _graph.Edges.Count; i++)
+        {
+            if (_graph.Edges[i].FromId != current.Id) continue;
+            MapNodeView nextView;
+            if (_views.TryGetValue(_graph.Edges[i].ToId, out nextView))
+            {
+                nextView.SetUnlocked(true);
+            }
+        }
     }
 
     private bool ResolveContainers()
@@ -207,6 +247,11 @@ public class MapScreen : MonoBehaviour
         if (node.Type == MapNodeType.Boss)
         {
             _views[node.Id].SetVisited(true);
+            BattleRunState.CurrentLayer = node.Layer;
+            if (!BattleRunState.VisitedNodeIds.Contains(node.Id))
+            {
+                BattleRunState.VisitedNodeIds.Add(node.Id);
+            }
             Debug.Log("[MapScreen] BossReached");
             if (BossReached != null) BossReached();
             return;
@@ -214,6 +259,12 @@ public class MapScreen : MonoBehaviour
 
         _currentNode = node;
         _views[node.Id].SetVisited(true);
+        BattleRunState.CurrentNodeId = node.Id;
+        BattleRunState.CurrentLayer = node.Layer;
+        if (!BattleRunState.VisitedNodeIds.Contains(node.Id))
+        {
+            BattleRunState.VisitedNodeIds.Add(node.Id);
+        }
         Debug.Log("[MapScreen] NodeEntered: 第 " + (node.Layer + 1) + " 层，类型 " + node.Type);
         if (NodeEntered != null) NodeEntered(node);
 
