@@ -87,16 +87,20 @@ public class BattleCharacterAnimator : MonoBehaviour
     /// </summary>
     private IEnumerator AttackCooldown()
     {
-        // 等待Attack状态播放完毕
+        // 先等待真正进入 Attack 状态（Trigger 到状态切换之间有过渡帧，不能当成已结束）
+        float enterTimeout = 0.5f;
+        while (enterTimeout > 0f &&
+               !animator.GetCurrentAnimatorStateInfo(0).IsName("Attack"))
+        {
+            enterTimeout -= Time.deltaTime;
+            yield return null;
+        }
+
+        // 再等待 Attack 播放完毕（切回 Idle 或播放到结尾都算结束）
         while (true)
         {
             var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
-            if (stateInfo.IsName("Attack") && stateInfo.normalizedTime >= 1f)
-            {
-                break;
-            }
-            // 如果已切回Idle，也说明攻击结束了
-            if (stateInfo.IsName("Idle") && isAttacking)
+            if (!stateInfo.IsName("Attack") || stateInfo.normalizedTime >= 1f)
             {
                 break;
             }

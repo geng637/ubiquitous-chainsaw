@@ -3703,6 +3703,7 @@ MonoBehaviour:
   hitFeedback: {fileID: 0}
   hitFrameDelay: 0.3
   hurtDelay: 0.05
+  eventGap: 0.1
 --- !u!1 &1510590173
 GameObject:
   m_ObjectHideFlags: 0

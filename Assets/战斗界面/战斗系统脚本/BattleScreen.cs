@@ -67,6 +67,8 @@ public class BattleScreen : MonoBehaviour
     private const float CardWidth = 180f;
     private const float CardHeight = 270f;
 
+    private static Sprite _hpFillSprite;
+
     private void Start()
     {
         if (content == null)
@@ -104,6 +106,9 @@ public class BattleScreen : MonoBehaviour
         if (backgroundImage != null) backgroundImage.sprite = content.GetBackground(BattleRunState.PendingNode);
         if (playerImage != null) playerImage.sprite = content.GetCharacterArt(BattleRunState.Character);
         if (enemyImage != null) enemyImage.sprite = enemyConfig.Art;
+
+        // Image 的 Filled 模式必须依赖 Sprite 才会按 fillAmount 裁切，这里补一个纯白 Sprite 给血条填充
+        if (enemyHpFill != null && enemyHpFill.sprite == null) enemyHpFill.sprite = GetHpFillSprite();
 
         if (energyIconImage != null) energyIconImage.sprite = content.energyIcon;
         if (coinIconImage != null) coinIconImage.sprite = content.coinIcon;
@@ -387,6 +392,16 @@ public class BattleScreen : MonoBehaviour
         }
 
         RefreshAll();
+    }
+
+    private static Sprite GetHpFillSprite()
+    {
+        if (_hpFillSprite != null) return _hpFillSprite;
+        var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        texture.SetPixel(0, 0, Color.white);
+        texture.Apply();
+        _hpFillSprite = Sprite.Create(texture, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f));
+        return _hpFillSprite;
     }
 
     private void ReturnToMap()
