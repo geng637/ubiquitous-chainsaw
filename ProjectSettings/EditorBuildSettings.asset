@@ -17,4 +17,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/MapScreen.unity
     guid: 9b7a61eaae71fe847a261529a36cc595
+  - enabled: 1
+    path: Assets/Scenes/Camp.unity
+    guid: e248daf397e43e74ea4cce4b1affa006
   m_configObjects: {}

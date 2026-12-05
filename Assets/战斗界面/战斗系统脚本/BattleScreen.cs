@@ -78,12 +78,13 @@ public class BattleScreen : MonoBehaviour
         }
 
         BattleRunState.EnsureRun();
+        BattleRunState.EnsureDeck(content.GetCards(BattleRunState.Character));
 
         EnemyConfig enemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, content.monsterArts);
         _session = new BattleSession(
             BattleRunState.Character,
             BattleRunState.PendingNode,
-            content.GetCards(BattleRunState.Character),
+            BattleRunState.Deck,
             enemyConfig,
             BattleRunState.Hp);
 

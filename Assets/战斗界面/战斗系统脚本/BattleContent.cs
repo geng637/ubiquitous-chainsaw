@@ -18,8 +18,14 @@ public class BattleContent : MonoBehaviour
     [Header("缇亚卡牌（9）")]
     public Sprite[] tiaCards;
 
+    [Header("缇亚强化卡牌（9）")]
+    public Sprite[] tiaUpgradedCards;
+
     [Header("钥鸦卡牌（9）")]
     public Sprite[] yayaCards;
+
+    [Header("钥鸦强化卡牌（9）")]
+    public Sprite[] yayaUpgradedCards;
 
     [Header("怪物（普通/精英/BOSS）")]
     public Sprite[] monsterArts;
@@ -49,6 +55,11 @@ public class BattleContent : MonoBehaviour
     public Sprite[] GetCards(BattleCharacter character)
     {
         return character == BattleCharacter.Tia ? tiaCards : yayaCards;
+    }
+
+    public Sprite[] GetUpgradedCards(BattleCharacter character)
+    {
+        return character == BattleCharacter.Tia ? tiaUpgradedCards : yayaUpgradedCards;
     }
 
     public Sprite GetBackground(BattleNodeType nodeType)
@@ -88,6 +99,13 @@ public static class BattleRunState
     public static int MaxHp = 72;
     public static int Hp = 72;
     public static int Coins = 99;
+    public static readonly List<CardDefinition> Deck = new List<CardDefinition>();
+
+    /// <summary>本次进入营地是否已经使用过强化机会（每次营地重置）。</summary>
+    public static bool ForgeUsedThisVisit;
+
+    /// <summary>本次进入营地是否已经使用过休息机会（休息与锻造二选一，每次营地重置）。</summary>
+    public static bool RestUsedThisVisit;
 
     public static BattleNodeType PendingNode = BattleNodeType.Normal;
     public static int MapSeed;
@@ -102,6 +120,9 @@ public static class BattleRunState
         MaxHp = CardDatabase.GetCharacterMaxHp(character);
         Hp = MaxHp;
         Coins = 99;
+        Deck.Clear();
+        ForgeUsedThisVisit = false;
+        RestUsedThisVisit = false;
         MapSeed = 0;
         CurrentNodeId = -1;
         CurrentLayer = -1;
@@ -112,6 +133,14 @@ public static class BattleRunState
     public static void EnsureRun()
     {
         if (!HasRun) StartRun(Character);
+    }
+
+    /// <summary>首次获得卡牌素材时建立整局卡组，之后跨场景沿用同一组卡牌。</summary>
+    public static void EnsureDeck(Sprite[] cardArts)
+    {
+        EnsureRun();
+        if (Deck.Count > 0) return;
+        Deck.AddRange(CardDatabase.BuildDeck(Character, cardArts));
     }
 
     /// <summary>战斗结束后回写生命值。</summary>

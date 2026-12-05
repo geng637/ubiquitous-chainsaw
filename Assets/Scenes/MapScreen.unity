@@ -197,6 +197,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   battleSceneName: NormalStage
+  campSceneName: Camp
 --- !u!1 &788868243
 GameObject:
   m_ObjectHideFlags: 0

@@ -2,14 +2,17 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// 地图界面与战斗场景的桥梁：监听 MapScreen 的节点事件，记录进度并进入战斗。
-/// 普通/精英/BOSS 会进入 NormalStage；商店/篝火暂不进入战斗。
+/// 地图界面与战斗场景的桥梁：监听 MapScreen 的节点事件，记录进度并进入对应场景。
+/// 普通/精英/BOSS 进入 NormalStage；篝火进入营地界面；商店暂不跳转。
 /// </summary>
 [RequireComponent(typeof(MapScreen))]
 public class MapBattleBridge : MonoBehaviour
 {
     [Header("战斗场景名")]
     public string battleSceneName = "NormalStage";
+
+    [Header("营地场景名")]
+    public string campSceneName = "Camp";
 
     private MapScreen _mapScreen;
 
@@ -51,9 +54,13 @@ public class MapBattleBridge : MonoBehaviour
         {
             EnterBattle(BattleNodeType.Elite);
         }
+        else if (node.Type == MapNodeType.Campfire)
+        {
+            EnterCamp();
+        }
         else
         {
-            // 商店 / 篝火：本版本暂不进入战斗
+            // 商店：本版本暂不跳转
             Debug.Log("[MapBattleBridge] " + node.Type + " 节点暂未实现，停留在地图。");
         }
     }
@@ -77,5 +84,17 @@ public class MapBattleBridge : MonoBehaviour
         BattleRunState.PendingNode = nodeType;
         Debug.Log("[MapBattleBridge] 进入战斗：" + nodeType + " → " + battleSceneName);
         SceneManager.LoadScene(battleSceneName);
+    }
+
+    private void EnterCamp()
+    {
+        if (!Application.CanStreamedLevelBeLoaded(campSceneName))
+        {
+            Debug.LogError("[MapBattleBridge] 营地场景 \"" + campSceneName + "\" 未加入 Build Settings，无法跳转。");
+            return;
+        }
+
+        Debug.Log("[MapBattleBridge] 进入营地：" + campSceneName);
+        SceneManager.LoadScene(campSceneName);
     }
 }

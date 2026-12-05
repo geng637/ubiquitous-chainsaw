@@ -43,18 +43,22 @@ public struct CardEffect
     public int loseHp;
     public int energy;
     public int nextTurnEnergy;
+    public int draw;
     public int vulnerable;
     public int weak;
     public int burn;
+    public int oddBonusDamage;       // 焚灯：奇数回合额外伤害
+    public int highKeyDraw;          // 铜心：钥匙不少于 4 时抽牌数
+    public int damageBuffAmount;     // 铜锈：两回合内增加的伤害
+    public int swapDrawCount;        // 换手：弃两张后抽牌数
+    public int blockByKeys;          // 静默：钥匙大于 4 时额外格挡
 
     public bool doubleBurn;          // 焚灯：目标灼烧层数翻倍
-    public bool oddBonusDamage;      // 焚灯：奇数回合额外 6 伤害
     public bool oddVulnerable;       // 破晓：奇数回合施加 1 层易伤
     public bool removeDebuffs;       // 真空：移除自身两种减益
     public bool drawByKeys;          // 铜心：按钥匙数量抽牌
     public bool damageBuff;          // 铜锈：接下来两回合伤害提升，下次攻击翻倍
     public bool swapTwo;             // 换手：任选两张手牌替换
-    public bool blockByKeys;         // 静默：钥匙大于 4 时额外 +3 防御
     public bool blockAndReduce;      // 开锁专家：获得格挡并本回合受伤 -2
 }
 
@@ -67,6 +71,8 @@ public class CardDefinition
     public int Cost;
     public CardType Type;
     public Sprite Art;
+    public Sprite BaseArt;
+    public bool IsUpgraded;
     public CardEffect Effect;
 }
 

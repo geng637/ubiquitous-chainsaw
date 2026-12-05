@@ -57,10 +57,12 @@ public class BattleSession
 
     private int _enemyTurnIndex;
     private int _nextTurnEnergyBank;
+    private int _damageBuffAmount;
+    private int _swapDrawCount;
     private int _uidSeed = 1;
     private System.Random _rng;
 
-    public BattleSession(BattleCharacter character, BattleNodeType nodeType, Sprite[] cards, EnemyConfig enemyConfig, int startHp)
+    public BattleSession(BattleCharacter character, BattleNodeType nodeType, List<CardDefinition> deck, EnemyConfig enemyConfig, int startHp)
     {
         Character = character;
         NodeType = nodeType;
@@ -87,7 +89,6 @@ public class BattleSession
         Hand = new List<CardInstance>();
         DiscardPile = new List<CardInstance>();
 
-        List<CardDefinition> deck = CardDatabase.BuildDeck(character, cards);
         for (int i = 0; i < deck.Count; i++)
         {
             DrawPile.Add(new CardInstance(_uidSeed++, deck[i]));
@@ -166,8 +167,8 @@ public class BattleSession
         if (SelectionRemaining <= 0)
         {
             SelectionMode = false;
-            DrawCards(2);
-            Log("换手：抽 2 张牌。");
+            DrawCards(_swapDrawCount);
+            Log("换手：抽 " + _swapDrawCount + " 张牌。");
         }
         RaiseChanged();
     }
@@ -236,9 +237,9 @@ public class BattleSession
             Log("对 " + Enemy.Name + " 造成 " + damage + " 伤害（实际 " + dealt + "）。");
         }
 
-        if (e.oddBonusDamage && Turn % 2 == 1)
+        if (e.oddBonusDamage > 0 && Turn % 2 == 1)
         {
-            int bonus = CalculatePlayerDamage(6);
+            int bonus = CalculatePlayerDamage(e.oddBonusDamage);
             Enemy.TakeDamage(bonus);
             Log("奇数回合：额外造成 " + bonus + " 伤害。");
         }
@@ -280,10 +281,10 @@ public class BattleSession
             Log("获得 " + e.block + " 格挡。");
         }
 
-        if (e.blockByKeys && Keys > 4)
+        if (e.blockByKeys > 0 && Keys > 4)
         {
-            Player.Block += 3;
-            Log("钥匙大于 4：额外获得 3 格挡。");
+            Player.Block += e.blockByKeys;
+            Log("钥匙大于 4：额外获得 " + e.blockByKeys + " 格挡。");
         }
 
         if (e.blockAndReduce)
@@ -310,6 +311,11 @@ public class BattleSession
             Log("下回合获得 " + e.nextTurnEnergy + " 点能量。");
         }
 
+        if (e.draw > 0)
+        {
+            DrawCards(e.draw);
+        }
+
         if (e.removeDebuffs)
         {
             Player.ClearStatus(BattleStatus.Weak);
@@ -320,7 +326,7 @@ public class BattleSession
 
         if (e.drawByKeys)
         {
-            if (Keys >= 4) DrawCards(2);
+            if (Keys >= 4) DrawCards(e.highKeyDraw);
             else if (Keys >= 2) DrawCards(1);
             else Log("钥匙不足，未抽牌。");
         }
@@ -329,13 +335,15 @@ public class BattleSession
         {
             DamageBuffTurns = 2;
             DoubleNextAttack = true;
-            Log("接下来两回合伤害提升，下次攻击伤害翻倍。");
+            _damageBuffAmount = e.damageBuffAmount;
+            Log("接下来两回合伤害 +" + _damageBuffAmount + "，下次攻击伤害翻倍。");
         }
 
         if (e.swapTwo)
         {
             SelectionMode = true;
             SelectionRemaining = Mathf.Min(2, Hand.Count);
+            _swapDrawCount = e.swapDrawCount;
             if (SelectionRemaining <= 0)
             {
                 SelectionMode = false;
@@ -414,7 +422,7 @@ public class BattleSession
             value += 3; // 缇亚被动：奇数回合攻击 +3
         }
 
-        if (DamageBuffTurns > 0) value += 2;
+        if (DamageBuffTurns > 0) value += _damageBuffAmount;
         if (DoubleNextAttack) value *= 2f;
         if (Player.GetStatus(BattleStatus.Weak) > 0) value *= 0.75f;
         if (Enemy.GetStatus(BattleStatus.Vulnerable) > 0) value *= 1.5f;
