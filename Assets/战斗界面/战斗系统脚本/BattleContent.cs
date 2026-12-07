@@ -121,6 +121,7 @@ public static class BattleRunState
         Hp = MaxHp;
         Coins = 99;
         Deck.Clear();
+        SaveSystem.ClearPendingDeck();
         ForgeUsedThisVisit = false;
         RestUsedThisVisit = false;
         MapSeed = 0;
@@ -136,10 +137,19 @@ public static class BattleRunState
     }
 
     /// <summary>首次获得卡牌素材时建立整局卡组，之后跨场景沿用同一组卡牌。</summary>
-    public static void EnsureDeck(Sprite[] cardArts)
+    /// <param name="upgradedArts">强化卡面；为空时强化卡回退使用基础卡面。</param>
+    public static void EnsureDeck(Sprite[] cardArts, Sprite[] upgradedArts = null)
     {
         EnsureRun();
         if (Deck.Count > 0) return;
+
+        var restored = new List<CardDefinition>();
+        if (SaveSystem.TryConsumePendingDeck(Character, cardArts, upgradedArts, restored))
+        {
+            Deck.AddRange(restored);
+            return;
+        }
+
         Deck.AddRange(CardDatabase.BuildDeck(Character, cardArts));
     }
 

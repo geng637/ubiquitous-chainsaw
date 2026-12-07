@@ -197,7 +197,9 @@ public class CampScreen : MonoBehaviour
             Debug.LogError("[CampScreen] 未配置卡牌素材，无法打开卡组。");
             return;
         }
-        BattleRunState.EnsureDeck(content.GetCards(BattleRunState.Character));
+        BattleRunState.EnsureDeck(
+            content.GetCards(BattleRunState.Character),
+            content.GetUpgradedCards(BattleRunState.Character));
     }
 
     private void RebuildDeckCards()

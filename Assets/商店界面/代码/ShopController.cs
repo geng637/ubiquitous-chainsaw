@@ -34,7 +34,7 @@ public class ShopController : MonoBehaviour
     void Start()
     {
         BattleRunState.EnsureRun();
-        BattleRunState.EnsureDeck();
+        BattleRunState.EnsureDeck(BuildCardArts());
         BuildHud();
         LayoutButtons();
 
@@ -162,8 +162,15 @@ public class ShopController : MonoBehaviour
             return;
         }
 
+        CardDefinition purchased = FindCardDefinition(_selectedShopItem.itemId);
+        if (purchased == null)
+        {
+            ShowTip("这张卡暂时无法加入牌组");
+            return;
+        }
+
         BattleRunState.Coins -= _selectedShopItem.price;
-        BattleRunState.DeckIds.Add(_selectedShopItem.itemId);
+        BattleRunState.Deck.Add(purchased);
         string boughtName = _selectedShopItem.itemName;
 
         if (_selectedView != null) _selectedView.MarkSold();
@@ -180,10 +187,16 @@ public class ShopController : MonoBehaviour
         if (string.IsNullOrEmpty(_selectedDeckCardId)) return;
 
         string cardName = GetCardName(_selectedDeckCardId);
-        if (BattleRunState.DeckIds.Remove(_selectedDeckCardId))
+        int deckIndex = BattleRunState.Deck.FindIndex(card => card != null && card.Id == _selectedDeckCardId);
+        if (deckIndex >= 0)
+        {
+            BattleRunState.Deck.RemoveAt(deckIndex);
             ShowTip("已销毁：" + cardName);
+        }
         else
+        {
             ShowTip("牌组中没有这张牌");
+        }
 
         _selectedDeckCardId = null;
         UpdateButtons();
@@ -225,7 +238,7 @@ public class ShopController : MonoBehaviour
         block.color = new Color(0f, 0f, 0f, 0.86f);
         block.raycastTarget = true;
 
-        CreateText(_deckOverlay.transform, "DeckTitle", "当前牌组（" + BattleRunState.DeckIds.Count + " 张）",
+        CreateText(_deckOverlay.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
             new Vector2(0f, -30f), new Vector2(900f, 70f), 40f,
             new Color(1f, 0.93f, 0.78f), TextAlignmentOptions.Center, FontStyles.Bold);
@@ -250,23 +263,30 @@ public class ShopController : MonoBehaviour
         grid.constraintCount = 6;
         grid.childAlignment = TextAnchor.MiddleCenter;
 
-        for (int i = 0; i < BattleRunState.DeckIds.Count; i++)
+        for (int i = 0; i < BattleRunState.Deck.Count; i++)
         {
-            string cardId = BattleRunState.DeckIds[i];
-            ShopItemData data = shopItemList.Find(item => item != null && item.itemId == cardId);
-            CreateDeckCard(gridGo.transform, cardId, data);
+            CreateDeckCard(gridGo.transform, BattleRunState.Deck[i]);
         }
     }
 
-    void CreateDeckCard(Transform parent, string cardId, ShopItemData data)
+    void CreateDeckCard(Transform parent, CardDefinition card)
     {
+        if (card == null) return;
+
+        string cardId = card.Id;
         GameObject go = new GameObject("DeckCard_" + cardId, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
 
         Image image = go.GetComponent<Image>();
-        if (data != null && data.icon != null)
+        Sprite art = card.Art;
+        if (art == null)
         {
-            image.sprite = data.icon;
+            ShopItemData catalog = shopItemList.Find(item => item != null && item.itemId == cardId);
+            if (catalog != null) art = catalog.icon;
+        }
+        if (art != null)
+        {
+            image.sprite = art;
             image.preserveAspect = true;
             image.color = Color.white;
         }
@@ -318,6 +338,34 @@ public class ShopController : MonoBehaviour
     {
         ShopItemData data = shopItemList.Find(item => item != null && item.itemId == cardId);
         return data != null ? data.itemName : cardId;
+    }
+
+    /// <summary>按 CardDatabase 的固定顺序，从商店目录拼出当前角色 9 张卡的卡面。</summary>
+    Sprite[] BuildCardArts()
+    {
+        Sprite[] arts = new Sprite[9];
+        string prefix = BattleRunState.Character == BattleCharacter.Tia ? "tia_" : "yaya_";
+        for (int i = 0; i < shopItemList.Count; i++)
+        {
+            ShopItemData item = shopItemList[i];
+            if (item == null || item.icon == null) continue;
+            if (string.IsNullOrEmpty(item.itemId) || !item.itemId.StartsWith(prefix)) continue;
+
+            int index = CardDatabase.GetCardIndex(item.itemId);
+            if (index >= 0 && index < arts.Length && arts[index] == null) arts[index] = item.icon;
+        }
+        return arts;
+    }
+
+    /// <summary>从卡牌数据库里取一张完整的卡牌定义（含效果），用于购买后加入牌组。</summary>
+    CardDefinition FindCardDefinition(string cardId)
+    {
+        List<CardDefinition> definitions = CardDatabase.BuildDeck(BattleRunState.Character, BuildCardArts());
+        for (int i = 0; i < definitions.Count; i++)
+        {
+            if (definitions[i] != null && definitions[i].Id == cardId) return definitions[i];
+        }
+        return null;
     }
 
     void BuildHud()

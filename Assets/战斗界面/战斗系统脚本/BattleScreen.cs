@@ -59,6 +59,8 @@ public class BattleScreen : MonoBehaviour
     public GameObject swapHint;
 
     private BattleSession _session;
+    private bool _isFinalVictory;
+    private TextMeshProUGUI _clearSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
     private readonly List<GameObject> _playerStatusIcons = new List<GameObject>();
@@ -78,7 +80,9 @@ public class BattleScreen : MonoBehaviour
         }
 
         BattleRunState.EnsureRun();
-        BattleRunState.EnsureDeck(content.GetCards(BattleRunState.Character));
+        BattleRunState.EnsureDeck(
+            content.GetCards(BattleRunState.Character),
+            content.GetUpgradedCards(BattleRunState.Character));
 
         EnemyConfig enemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, content.monsterArts);
         _session = new BattleSession(
@@ -126,6 +130,12 @@ public class BattleScreen : MonoBehaviour
         if (resultReturnButton != null) resultReturnButton.onClick.AddListener(ReturnToMap);
         if (settingsReturnButton != null) settingsReturnButton.onClick.AddListener(ReturnToMap);
         if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(ToggleSettings);
+    }
+
+    /// <summary>当前战斗中的玩家生命值，供存读档在战斗内保存时取实时血量。</summary>
+    public int CurrentPlayerHp
+    {
+        get { return _session != null ? _session.Player.Hp : BattleRunState.Hp; }
     }
 
     private void Update()
@@ -382,6 +392,14 @@ public class BattleScreen : MonoBehaviour
         // 胜利保留剩余生命；失败视为重整旗鼓，回满生命再回地图
         BattleRunState.ApplyBattleResult(victory ? _session.Player.Hp : _session.Player.MaxHp);
 
+        // 最终 BOSS 胜利：在现有结果面板上换成通关结算
+        if (victory && BattleRunState.PendingNode == BattleNodeType.Boss)
+        {
+            ShowFinalVictoryPanel();
+            RefreshAll();
+            return;
+        }
+
         if (resultPanel != null)
         {
             resultPanel.SetActive(true);
@@ -393,6 +411,141 @@ public class BattleScreen : MonoBehaviour
         }
 
         RefreshAll();
+    }
+
+    /// <summary>最终 BOSS 胜利：复用现有结果面板，改成通关结算。</summary>
+    private void ShowFinalVictoryPanel()
+    {
+        _isFinalVictory = true;
+        if (resultPanel == null) return;
+
+        resultPanel.SetActive(true);
+
+        TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
+
+        if (resultTitle != null)
+        {
+            resultTitle.text = "恭喜通关";
+            resultTitle.color = new Color(1f, 0.88f, 0.55f);
+            SetCenteredRect(resultTitle.rectTransform, new Vector2(0f, 170f), new Vector2(900f, 100f));
+        }
+
+        if (resultReturnButton != null)
+        {
+            SetCenteredRect((RectTransform)resultReturnButton.transform,
+                new Vector2(-150f, -110f), new Vector2(260f, 76f));
+            TextMeshProUGUI label = resultReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null) label.text = "重玩游戏";
+        }
+
+        if (_clearSummary == null)
+        {
+            CreateClearText("通关副标题", "轮回的尽头，钥匙终于转动", font,
+                new Vector2(0f, 100f), new Vector2(900f, 40f), 28f,
+                new Color(0.92f, 0.86f, 0.74f), FontStyles.Normal);
+
+            _clearSummary = CreateClearText("通关摘要", "", font,
+                new Vector2(0f, 10f), new Vector2(720f, 160f), 26f,
+                new Color(0.95f, 0.91f, 0.82f), FontStyles.Normal);
+            _clearSummary.lineSpacing = 12f;
+
+            Button quitButton = CreateClearButton("退出游戏按钮", "退出游戏", font,
+                new Vector2(150f, -110f), new Vector2(260f, 76f),
+                new Color(0.52f, 0.22f, 0.18f, 1f));
+            quitButton.onClick.AddListener(QuitGame);
+        }
+
+        string character = CardDatabase.GetCharacterName(BattleRunState.Character);
+        if (_clearSummary != null)
+        {
+            _clearSummary.text = "角色　" + character + "\n" +
+                                 "剩余生命　" + BattleRunState.Hp + " / " + BattleRunState.MaxHp + "\n" +
+                                 "金币　" + BattleRunState.Coins + "　　牌组　" + BattleRunState.Deck.Count + " 张";
+        }
+    }
+
+    private static void SetCenteredRect(RectTransform rt, Vector2 position, Vector2 size)
+    {
+        if (rt == null) return;
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = position;
+        rt.sizeDelta = size;
+    }
+
+    private TextMeshProUGUI CreateClearText(string name, string content, TMP_FontAsset font,
+        Vector2 position, Vector2 size, float fontSize, Color color, FontStyles style)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(resultPanel.transform, false);
+
+        TextMeshProUGUI text = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = content;
+        text.fontSize = fontSize;
+        text.fontStyle = style;
+        text.color = color;
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+        SetCenteredRect(text.rectTransform, position, size);
+        return text;
+    }
+
+    private Button CreateClearButton(string name, string label, TMP_FontAsset font,
+        Vector2 position, Vector2 size, Color background)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer),
+            typeof(Image), typeof(Button));
+        go.transform.SetParent(resultPanel.transform, false);
+
+        Image image = go.GetComponent<Image>();
+        image.color = background;
+        image.raycastTarget = true;
+
+        Outline outline = go.AddComponent<Outline>();
+        outline.effectColor = new Color(0.86f, 0.70f, 0.42f, 0.5f);
+        outline.effectDistance = new Vector2(2f, -2f);
+
+        Button button = go.GetComponent<Button>();
+        button.targetGraphic = image;
+        button.transition = Selectable.Transition.ColorTint;
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1f, 0.93f, 0.80f, 1f);
+        colors.pressedColor = new Color(0.82f, 0.76f, 0.66f, 1f);
+        colors.selectedColor = Color.white;
+        colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.45f);
+        button.colors = colors;
+
+        var textGo = new GameObject(name + "Label", typeof(RectTransform));
+        textGo.transform.SetParent(go.transform, false);
+        TextMeshProUGUI text = textGo.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = label;
+        text.fontSize = 30f;
+        text.fontStyle = FontStyles.Bold;
+        text.color = new Color(1f, 0.94f, 0.82f, 1f);
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+
+        RectTransform textRt = text.rectTransform;
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = Vector2.zero;
+        textRt.offsetMax = Vector2.zero;
+
+        SetCenteredRect((RectTransform)go.transform, position, size);
+        return button;
+    }
+
+    private void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     private static Sprite GetHpFillSprite()
@@ -407,6 +560,12 @@ public class BattleScreen : MonoBehaviour
 
     private void ReturnToMap()
     {
+        if (_isFinalVictory)
+        {
+            SceneManager.LoadScene("CharacterSelect");
+            return;
+        }
+
         BattleRunState.ApplyBattleResult(_session != null ? _session.Player.Hp : BattleRunState.Hp);
         SceneManager.LoadScene("MapScreen");
     }

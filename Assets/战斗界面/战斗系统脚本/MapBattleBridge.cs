@@ -3,7 +3,7 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// 地图界面与战斗场景的桥梁：监听 MapScreen 的节点事件，记录进度并进入对应场景。
-/// 普通/精英/BOSS 进入 NormalStage；篝火进入营地界面；商店暂不跳转。
+/// 普通/精英/BOSS 进入 NormalStage；篝火进入营地界面；商店进入 ShopScreen。
 /// </summary>
 [RequireComponent(typeof(MapScreen))]
 public class MapBattleBridge : MonoBehaviour
@@ -13,6 +13,9 @@ public class MapBattleBridge : MonoBehaviour
 
     [Header("营地场景名")]
     public string campSceneName = "Camp";
+
+    [Header("商店场景名")]
+    public string shopSceneName = "ShopScreen";
 
     private MapScreen _mapScreen;
 
@@ -58,9 +61,12 @@ public class MapBattleBridge : MonoBehaviour
         {
             EnterCamp();
         }
+        else if (node.Type == MapNodeType.Shop)
+        {
+            EnterShop();
+        }
         else
         {
-            // 商店：本版本暂不跳转
             Debug.Log("[MapBattleBridge] " + node.Type + " 节点暂未实现，停留在地图。");
         }
     }
@@ -96,5 +102,17 @@ public class MapBattleBridge : MonoBehaviour
 
         Debug.Log("[MapBattleBridge] 进入营地：" + campSceneName);
         SceneManager.LoadScene(campSceneName);
+    }
+
+    private void EnterShop()
+    {
+        if (!Application.CanStreamedLevelBeLoaded(shopSceneName))
+        {
+            Debug.LogError("[MapBattleBridge] 商店场景 \"" + shopSceneName + "\" 未加入 Build Settings，无法跳转。");
+            return;
+        }
+
+        Debug.Log("[MapBattleBridge] 进入商店：" + shopSceneName);
+        SceneManager.LoadScene(shopSceneName);
     }
 }
