@@ -4,21 +4,19 @@ using UnityEngine.EventSystems;
 
 /// <summary>
 /// 文字菜单的鼠标悬停效果：
-/// 移入时字号放大到 hoverFontSize 并变为悬停颜色，点击变为点击颜色，移出后还原。
+/// 移入时字号放大到 hoverFontSize 并变为悬停颜色，移出后还原。
+/// 注意：这里不实现 IPointerClickHandler，否则点击文字会被本组件拦截，
+/// 父级按钮收不到点击事件。
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(TMP_Text))]
-public class TMPTextHoverEffect : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
+public class TMPTextHoverEffect : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
     [Header("悬停状态")]
     [Tooltip("鼠标移入后的字号")]
     public float hoverFontSize = 60f;
     [Tooltip("鼠标移入后的文字颜色")]
     public Color hoverColor = Color.yellow;
-
-    [Header("点击状态")]
-    [Tooltip("点击文字后的颜色")]
-    public Color clickColor = Color.red;
 
     [Header("过渡")]
     [Tooltip("字号与颜色过渡的速度，数值越大切换越快")]
@@ -57,11 +55,6 @@ public class TMPTextHoverEffect : MonoBehaviour, IPointerEnterHandler, IPointerE
     {
         _targetFontSize = _baseFontSize;
         _targetColor = _baseColor;
-    }
-
-    public void OnPointerClick(PointerEventData eventData)
-    {
-        _targetColor = clickColor;
     }
 
     void Update()
