@@ -16,6 +16,7 @@ public class ShopController : MonoBehaviour
     public Button confirmBtn;
     public Sprite deckCardIcon;
     public TextMeshProUGUI coinText;
+    public Sprite coinIconSprite;
     public TextMeshProUGUI tipText;
 
     private const string DeckCardId = "__deck__";
@@ -34,7 +35,6 @@ public class ShopController : MonoBehaviour
     void Start()
     {
         BattleRunState.EnsureRun();
-        BattleRunState.EnsureDeck(BuildCardArts());
         BuildHud();
         LayoutButtons();
 
@@ -162,15 +162,13 @@ public class ShopController : MonoBehaviour
             return;
         }
 
-        CardDefinition purchased = FindCardDefinition(_selectedShopItem.itemId);
-        if (purchased == null)
-        {
-            ShowTip("这张卡暂时无法加入牌组");
-            return;
-        }
-
         BattleRunState.Coins -= _selectedShopItem.price;
-        BattleRunState.Deck.Add(purchased);
+        BattleRunState.Deck.Add(new CardDefinition
+        {
+            Id = _selectedShopItem.itemId,
+            DisplayName = _selectedShopItem.itemName,
+            Art = _selectedShopItem.icon
+        });
         string boughtName = _selectedShopItem.itemName;
 
         if (_selectedView != null) _selectedView.MarkSold();
@@ -184,19 +182,21 @@ public class ShopController : MonoBehaviour
 
     void OnDestroySelected()
     {
-        if (string.IsNullOrEmpty(_selectedDeckCardId)) return;
+        if (string.IsNullOrEmpty(_selectedDeckCardId))
+        {
+            ShowTip("请先在牌组里选择要销毁的卡牌");
+            return;
+        }
 
         string cardName = GetCardName(_selectedDeckCardId);
-        int deckIndex = BattleRunState.Deck.FindIndex(card => card != null && card.Id == _selectedDeckCardId);
+        int deckIndex = BattleRunState.Deck.FindIndex(c => c != null && c.Id == _selectedDeckCardId);
         if (deckIndex >= 0)
         {
             BattleRunState.Deck.RemoveAt(deckIndex);
             ShowTip("已销毁：" + cardName);
         }
         else
-        {
             ShowTip("牌组中没有这张牌");
-        }
 
         _selectedDeckCardId = null;
         UpdateButtons();
@@ -207,8 +207,9 @@ public class ShopController : MonoBehaviour
         if (confirmBtn != null)
             confirmBtn.interactable = _selectedShopItem != null && !_selectedShopItem.isLocked;
 
+        // 销毁按钮只在选中第五张「查看牌组」时才响应
         if (_destroyBtn != null)
-            _destroyBtn.interactable = !string.IsNullOrEmpty(_selectedDeckCardId);
+            _destroyBtn.interactable = _selectedView != null && _selectedView.ItemId == DeckCardId;
     }
 
     void RefreshCoins()
@@ -221,14 +222,16 @@ public class ShopController : MonoBehaviour
         if (tipText != null) tipText.text = message;
     }
 
-    // 牌组悬浮层最多展示 6 列，每行 6 张
+    // 牌组悬浮层：与商店同款木质选项框，卡牌放大，数量多时可上下滑动
     void OpenDeckOverlay()
     {
         CloseDeckOverlay();
 
         _deckOverlay = new GameObject("DeckOverlay", typeof(RectTransform), typeof(Image));
         RectTransform overlayRt = _deckOverlay.GetComponent<RectTransform>();
-        overlayRt.SetParent(transform, false);
+        // 挂在 Canvas 上并放到最前，盖住商店的关闭按钮
+        overlayRt.SetParent(transform.parent, false);
+        overlayRt.SetAsLastSibling();
         overlayRt.anchorMin = Vector2.zero;
         overlayRt.anchorMax = Vector2.one;
         overlayRt.offsetMin = Vector2.zero;
@@ -238,55 +241,119 @@ public class ShopController : MonoBehaviour
         block.color = new Color(0f, 0f, 0f, 0.86f);
         block.raycastTarget = true;
 
-        CreateText(_deckOverlay.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）",
+        SetShopCloseButtonVisible(false);
+
+        // 选项框：复用商店面板的木质底板
+        GameObject panel = new GameObject("DeckPanel", typeof(RectTransform), typeof(Image));
+        panel.transform.SetParent(_deckOverlay.transform, false);
+        panel.layer = _deckOverlay.layer;
+        RectTransform panelRt = panel.GetComponent<RectTransform>();
+        panelRt.anchorMin = new Vector2(0.5f, 0.5f);
+        panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+        panelRt.pivot = new Vector2(0.5f, 0.5f);
+        panelRt.anchoredPosition = Vector2.zero;
+        panelRt.sizeDelta = new Vector2(1560f, 880f);
+
+        Image panelImage = panel.GetComponent<Image>();
+        Image boardImage = GetComponent<Image>();
+        if (boardImage != null)
+        {
+            panelImage.sprite = boardImage.sprite;
+            panelImage.type = boardImage.type;
+        }
+        panelImage.color = Color.white;
+
+        CreateText(panel.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -30f), new Vector2(900f, 70f), 40f,
+            new Vector2(0f, -24f), new Vector2(900f, 70f), 40f,
             new Color(1f, 0.93f, 0.78f), TextAlignmentOptions.Center, FontStyles.Bold);
 
-        Button backBtn = CreateButton(_deckOverlay.transform, "DeckBackBtn", "返回",
-            new Vector2(0f, 40f), new Vector2(200f, 64f), new Color(0.62f, 0.22f, 0.18f, 1f));
-        backBtn.onClick.AddListener(CloseDeckOverlayAndReset);
+        // 关闭按钮放在选项框右上角，样式和商店一致
+        Button closeBtn = CreateButton(panel.transform, "DeckCloseBtn", "关闭",
+            Vector2.zero, new Vector2(130f, 60f), new Color(0.72f, 0.25f, 0.2f, 1f));
+        RectTransform closeRt = closeBtn.GetComponent<RectTransform>();
+        closeRt.anchorMin = new Vector2(1f, 1f);
+        closeRt.anchorMax = new Vector2(1f, 1f);
+        closeRt.pivot = new Vector2(1f, 1f);
+        closeRt.anchoredPosition = new Vector2(-36f, -30f);
+        closeRt.sizeDelta = new Vector2(130f, 60f);
+        closeBtn.onClick.AddListener(CloseDeckOverlayAndReset);
 
-        GameObject gridGo = new GameObject("DeckGrid", typeof(RectTransform));
-        gridGo.transform.SetParent(_deckOverlay.transform, false);
+        // 可上下滑动的卡牌区
+        GameObject scrollGo = new GameObject("DeckScroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
+        scrollGo.transform.SetParent(panel.transform, false);
+        scrollGo.layer = panel.layer;
+        RectTransform scrollRt = scrollGo.GetComponent<RectTransform>();
+        scrollRt.anchorMin = Vector2.zero;
+        scrollRt.anchorMax = Vector2.one;
+        scrollRt.pivot = new Vector2(0.5f, 0.5f);
+        scrollRt.offsetMin = new Vector2(70f, 46f);
+        scrollRt.offsetMax = new Vector2(-70f, -128f);
+
+        GameObject viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+        viewport.transform.SetParent(scrollGo.transform, false);
+        viewport.layer = panel.layer;
+        RectTransform viewportRt = viewport.GetComponent<RectTransform>();
+        viewportRt.anchorMin = Vector2.zero;
+        viewportRt.anchorMax = Vector2.one;
+        viewportRt.pivot = new Vector2(0.5f, 0.5f);
+        viewportRt.offsetMin = Vector2.zero;
+        viewportRt.offsetMax = Vector2.zero;
+
+        GameObject gridGo = new GameObject("DeckGrid", typeof(RectTransform), typeof(GridLayoutGroup), typeof(ContentSizeFitter));
+        gridGo.transform.SetParent(viewport.transform, false);
+        gridGo.layer = panel.layer;
         RectTransform gridRt = gridGo.GetComponent<RectTransform>();
-        gridRt.anchorMin = new Vector2(0.5f, 0.5f);
-        gridRt.anchorMax = new Vector2(0.5f, 0.5f);
-        gridRt.pivot = new Vector2(0.5f, 0.5f);
-        gridRt.anchoredPosition = new Vector2(0f, -10f);
-        gridRt.sizeDelta = new Vector2(860f, 760f);
+        gridRt.anchorMin = new Vector2(0f, 1f);
+        gridRt.anchorMax = new Vector2(1f, 1f);
+        gridRt.pivot = new Vector2(0.5f, 1f);
+        gridRt.anchoredPosition = Vector2.zero;
+        gridRt.sizeDelta = Vector2.zero;
 
-        GridLayoutGroup grid = gridGo.AddComponent<GridLayoutGroup>();
-        grid.cellSize = new Vector2(130f, 176f);
-        grid.spacing = new Vector2(12f, 12f);
+        GridLayoutGroup grid = gridGo.GetComponent<GridLayoutGroup>();
+        grid.cellSize = new Vector2(200f, 274f);
+        grid.spacing = new Vector2(18f, 18f);
+        grid.padding = new RectOffset(10, 10, 10, 10);
         grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
         grid.constraintCount = 6;
-        grid.childAlignment = TextAnchor.MiddleCenter;
+        grid.childAlignment = TextAnchor.UpperCenter;
+
+        ContentSizeFitter fitter = gridGo.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        // scrollGo 自身的半透明底图只用于接收空白处的滚轮/拖拽
+        Image scrollHit = scrollGo.GetComponent<Image>();
+        scrollHit.color = new Color(1f, 1f, 1f, 0f);
+        scrollHit.raycastTarget = true;
+
+        ScrollRect scroll = scrollGo.GetComponent<ScrollRect>();
+        scroll.content = gridRt;
+        scroll.viewport = viewportRt;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 45f;
 
         for (int i = 0; i < BattleRunState.Deck.Count; i++)
         {
-            CreateDeckCard(gridGo.transform, BattleRunState.Deck[i]);
+            CardDefinition card = BattleRunState.Deck[i];
+            if (card == null) continue;
+            string cardId = card.Id;
+            ShopItemData data = shopItemList.Find(item => item != null && item.itemId == cardId);
+            CreateDeckCard(gridGo.transform, cardId, data);
         }
     }
 
-    void CreateDeckCard(Transform parent, CardDefinition card)
+    void CreateDeckCard(Transform parent, string cardId, ShopItemData data)
     {
-        if (card == null) return;
-
-        string cardId = card.Id;
         GameObject go = new GameObject("DeckCard_" + cardId, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
 
         Image image = go.GetComponent<Image>();
-        Sprite art = card.Art;
-        if (art == null)
+        if (data != null && data.icon != null)
         {
-            ShopItemData catalog = shopItemList.Find(item => item != null && item.itemId == cardId);
-            if (catalog != null) art = catalog.icon;
-        }
-        if (art != null)
-        {
-            image.sprite = art;
+            image.sprite = data.icon;
             image.preserveAspect = true;
             image.color = Color.white;
         }
@@ -305,8 +372,7 @@ public class ShopController : MonoBehaviour
     {
         CloseDeckOverlay();
 
-        if (_selectedView != null) _selectedView.SetSelected(false);
-        _selectedView = null;
+        // 第五张「查看牌组」保持选中状态，销毁按钮才能继续响应
         _selectedShopItem = null;
         _selectedDeckCardId = cardId;
 
@@ -316,10 +382,38 @@ public class ShopController : MonoBehaviour
 
     void CloseDeckOverlay()
     {
+        SetShopCloseButtonVisible(true);
+
         if (_deckOverlay != null)
         {
             Destroy(_deckOverlay);
             _deckOverlay = null;
+        }
+    }
+
+    /// <summary>牌组弹层打开时隐藏商店自己的关闭按钮，避免两个关闭按钮同时出现。</summary>
+    void SetShopCloseButtonVisible(bool visible)
+    {
+        if (_deckOverlay == null) return;
+
+        Transform root = transform.parent;
+        if (root == null) return;
+
+        Button[] buttons = root.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button button = buttons[i];
+            if (button == null) continue;
+
+            int count = button.onClick.GetPersistentEventCount();
+            for (int j = 0; j < count; j++)
+            {
+                if (button.onClick.GetPersistentMethodName(j) == "CloseShop")
+                {
+                    button.gameObject.SetActive(visible);
+                    return;
+                }
+            }
         }
     }
 
@@ -340,32 +434,26 @@ public class ShopController : MonoBehaviour
         return data != null ? data.itemName : cardId;
     }
 
-    /// <summary>按 CardDatabase 的固定顺序，从商店目录拼出当前角色 9 张卡的卡面。</summary>
-    Sprite[] BuildCardArts()
-    {
-        Sprite[] arts = new Sprite[9];
-        string prefix = BattleRunState.Character == BattleCharacter.Tia ? "tia_" : "yaya_";
-        for (int i = 0; i < shopItemList.Count; i++)
-        {
-            ShopItemData item = shopItemList[i];
-            if (item == null || item.icon == null) continue;
-            if (string.IsNullOrEmpty(item.itemId) || !item.itemId.StartsWith(prefix)) continue;
+    private Image _coinIcon;
 
-            int index = CardDatabase.GetCardIndex(item.itemId);
-            if (index >= 0 && index < arts.Length && arts[index] == null) arts[index] = item.icon;
-        }
-        return arts;
-    }
-
-    /// <summary>从卡牌数据库里取一张完整的卡牌定义（含效果），用于购买后加入牌组。</summary>
-    CardDefinition FindCardDefinition(string cardId)
+    Image CreateCoinIcon(Transform parent)
     {
-        List<CardDefinition> definitions = CardDatabase.BuildDeck(BattleRunState.Character, BuildCardArts());
-        for (int i = 0; i < definitions.Count; i++)
-        {
-            if (definitions[i] != null && definitions[i].Id == cardId) return definitions[i];
-        }
-        return null;
+        var go = new GameObject("CoinIcon", typeof(RectTransform), typeof(Image));
+        go.layer = parent.gameObject.layer;
+
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(160f, -115f);
+        rt.sizeDelta = new Vector2(48f, 48f);
+
+        var image = go.GetComponent<Image>();
+        image.sprite = coinIconSprite;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        return image;
     }
 
     void BuildHud()
@@ -390,9 +478,11 @@ public class ShopController : MonoBehaviour
         {
             coinText = CreateText(transform, "CoinText", "",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(40f, -30f), new Vector2(320f, 52f), 30f,
-                new Color(1f, 0.86f, 0.45f), TextAlignmentOptions.Left, FontStyles.Normal);
+                new Vector2(192f, -89f), new Vector2(260f, 50f), 32f,
+                new Color(1f, 0.86f, 0.45f), TextAlignmentOptions.Left, FontStyles.Bold);
         }
+
+        if (_coinIcon == null) _coinIcon = CreateCoinIcon(transform);
 
         if (tipText == null)
         {

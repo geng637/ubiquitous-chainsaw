@@ -21,12 +21,18 @@ public class SceneJumpController : MonoBehaviour
     [SerializeField] private float jumpDelay = 0f;
 
     private bool _isJumping;
+    private long _enabledAtTicks;
 
     void Awake()
     {
         Debug.Log("[SceneJumpController] Awake on " + gameObject.name
                   + " → targetScene=\"" + targetSceneName
                   + "\" jumpDelay=" + jumpDelay, this);
+    }
+
+    void OnEnable()
+    {
+        _enabledAtTicks = System.DateTime.UtcNow.Ticks;
     }
 
     /// <summary>目标场景名，运行时修改后下次点击生效。</summary>
@@ -48,6 +54,11 @@ public class SceneJumpController : MonoBehaviour
     /// </summary>
     public void JumpToTargetScene()
     {
+        // 场景刚加载完的一瞬间屏蔽点击：避免上一次点击在切换后被新场景的同位置按钮重复接收，
+        // 出现「点开始进选人界面又立刻弹回来」的假象。
+        long sinceTicks = System.DateTime.UtcNow.Ticks - _enabledAtTicks;
+        if (sinceTicks < System.TimeSpan.TicksPerMillisecond * 250L) return;
+
         Debug.Log("[SceneJumpController] JumpToTargetScene() 被调用 → \""
                   + targetSceneName + "\"", this);
         JumpTo(targetSceneName, jumpDelay);
@@ -99,6 +110,19 @@ public class SceneJumpController : MonoBehaviour
         }
 
         SceneManager.LoadScene(sceneName);
+    }
+
+    /// <summary>
+    /// 退出游戏：打包后关闭程序；在编辑器里停止播放，方便测试退出按钮。
+    /// 在 Button 的 OnClick 列表中绑定本方法即可。
+    /// </summary>
+    public void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     /// <summary>

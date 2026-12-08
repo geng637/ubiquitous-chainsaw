@@ -157,8 +157,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: -20}
-  m_SizeDelta: {x: 1060, y: 0}
+  m_AnchoredPosition: {x: 0, y: 40}
+  m_SizeDelta: {x: 1280, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &49633187
 CanvasRenderer:
@@ -202,8 +202,8 @@ MonoBehaviour:
   m_ChildAlignment: 1
   m_StartCorner: 0
   m_StartAxis: 0
-  m_CellSize: {x: 190, y: 260}
-  m_Spacing: {x: 20, y: 20}
+  m_CellSize: {x: 240, y: 330}
+  m_Spacing: {x: 16, y: 16}
   m_Constraint: 1
   m_ConstraintCount: 5
 --- !u!1 &352304843
@@ -530,6 +530,7 @@ MonoBehaviour:
   confirmBtn: {fileID: 1731622695}
   deckCardIcon: {fileID: 21300000, guid: e129b1e044440c342904ca4ca499ccee, type: 3}
   coinText: {fileID: 0}
+  coinIconSprite: {fileID: 21300000, guid: b5ff1904b6a16de4983d29dcd8577ef3, type: 3}
   tipText: {fileID: 0}
 --- !u!1 &519420028
 GameObject:

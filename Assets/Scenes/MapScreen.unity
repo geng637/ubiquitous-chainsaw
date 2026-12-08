@@ -184,6 +184,8 @@ MonoBehaviour:
   dotRadius: 2.4
   dotSpacing: 12
   lineColor: {r: 0.93, g: 0.84, b: 0.66, a: 0.95}
+  glowLineColor: {r: 1, g: 0.85, b: 0.3, a: 1}
+  currentMarkerSprite: {fileID: 21300000, guid: 63eec230c784e994d87d918886b78dc1, type: 3}
 --- !u!114 &292576692
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -198,6 +200,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   battleSceneName: NormalStage
   campSceneName: Camp
+  shopSceneName: ShopScreen
 --- !u!1 &788868243
 GameObject:
   m_ObjectHideFlags: 0
@@ -334,12 +337,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0cd44c1031e13a943bb63640046fad76, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  m_UiScaleMode: 0
+  m_UiScaleMode: 1
   m_ReferencePixelsPerUnit: 100
   m_ScaleFactor: 1
-  m_ReferenceResolution: {x: 800, y: 600}
+  m_ReferenceResolution: {x: 1920, y: 1080}
   m_ScreenMatchMode: 0
-  m_MatchWidthOrHeight: 0
+  m_MatchWidthOrHeight: 0.5
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
   m_DefaultSpriteDPI: 96

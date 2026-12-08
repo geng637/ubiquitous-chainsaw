@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 地图界面的显示与交互入口：调用生成器、运行时创建节点、绘制虚线、
-/// 做规则自检，并对外提供 NodeEntered / BossReached 事件。
+/// 高亮当前节点前方的连线，并对外提供 NodeEntered / BossReached 事件。
 /// </summary>
 public class MapScreen : MonoBehaviour
 {
@@ -30,6 +30,8 @@ public class MapScreen : MonoBehaviour
     public float dotRadius = 2.4f;
     public float dotSpacing = 12f;
     public Color lineColor = new Color(0.93f, 0.84f, 0.66f, 0.95f);
+    public Color glowLineColor = new Color(1f, 0.85f, 0.3f, 1f);
+    public Sprite currentMarkerSprite;
 
     /// <summary>进入某个普通/商店/精英/篝火节点时触发。</summary>
     public event Action<MapNodeData> NodeEntered;
@@ -40,11 +42,22 @@ public class MapScreen : MonoBehaviour
     private MapGraph _graph;
     private readonly Dictionary<int, MapNodeView> _views = new Dictionary<int, MapNodeView>();
     private DashedLineGraphic _lineGraphic;
+    private DashedLineGraphic _glowLineGraphic;
     private MapNodeData _currentNode;
 
     private void Start()
     {
         BuildMap();
+    }
+
+    private void Update()
+    {
+        if (_glowLineGraphic == null) return;
+
+        float alpha = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 4f);
+        Color tint = glowLineColor;
+        tint.a = glowLineColor.a * Mathf.Clamp01(alpha);
+        _glowLineGraphic.color = tint;
     }
 
     /// <summary>重新生成并重建整张地图（仅运行时有效）。</summary>
@@ -73,43 +86,63 @@ public class MapScreen : MonoBehaviour
         CreateNodes();
         CreateLines();
         RunSelfCheck();
-        InitializeProgression();
-        RestoreProgression();
+        ApplyProgressionState();
     }
 
-    /// <summary>从一局游戏的状态里恢复已走过的进度（战斗返回地图时使用）。</summary>
-    private void RestoreProgression()
+    /// <summary>
+    /// 按进度刷新整张地图：角色所在节点显示标记，只有它前方的节点会亮起，
+    /// 并且角色前方的那段锁链会亮黄光（走过之后自然熄灭）。
+    /// </summary>
+    private void ApplyProgressionState()
     {
-        if (BattleRunState.CurrentNodeId < 0) return;
+        MapNodeData current = ResolveCurrentNode();
+        _currentNode = current;
 
         foreach (var pair in _views)
         {
-            bool visited = BattleRunState.VisitedNodeIds.Contains(pair.Key);
-            pair.Value.SetVisited(visited);
-            pair.Value.SetUnlocked(false);
+            MapNodeView view = pair.Value;
+            bool isCurrent = current != null && view.Node.Id == current.Id;
+            // 第 1 层的出发点即使没有点击记录也算已经走过
+            bool isStart = view.Node.Layer == 0;
+            bool visited = !isCurrent && (isStart || BattleRunState.VisitedNodeIds.Contains(view.Node.Id));
+
+            view.SetCurrent(false);
+            view.SetVisited(visited);
+            view.SetUnlocked(false);
+            view.SetCurrent(isCurrent);
         }
 
-        MapNodeData current = _graph.GetNode(BattleRunState.CurrentNodeId);
-        if (current == null) return;
-
-        if (current.Type == MapNodeType.Boss)
+        if (current != null)
         {
-            _currentNode = null;
-            return;
-        }
-
-        _currentNode = current;
-        _views[current.Id].SetVisited(true);
-
-        for (int i = 0; i < _graph.Edges.Count; i++)
-        {
-            if (_graph.Edges[i].FromId != current.Id) continue;
-            MapNodeView nextView;
-            if (_views.TryGetValue(_graph.Edges[i].ToId, out nextView))
+            for (int i = 0; i < _graph.Edges.Count; i++)
             {
+                if (_graph.Edges[i].FromId != current.Id) continue;
+
+                MapNodeView nextView;
+                if (!_views.TryGetValue(_graph.Edges[i].ToId, out nextView)) continue;
+                if (nextView.IsVisited) continue;
+
                 nextView.SetUnlocked(true);
             }
         }
+
+        RefreshGlowEdges();
+    }
+
+    private MapNodeData ResolveCurrentNode()
+    {
+        if (BattleRunState.CurrentNodeId >= 0)
+        {
+            MapNodeData stored = _graph.GetNode(BattleRunState.CurrentNodeId);
+            if (stored != null) return stored;
+        }
+
+        // 还没出发：角色站在第 1 层的唯一节点上
+        for (int i = 0; i < _graph.Nodes.Count; i++)
+        {
+            if (_graph.Nodes[i].Layer == 0) return _graph.Nodes[i];
+        }
+        return null;
     }
 
     private bool ResolveContainers()
@@ -137,6 +170,7 @@ public class MapScreen : MonoBehaviour
     {
         _views.Clear();
         _lineGraphic = null;
+        _glowLineGraphic = null;
 
         ClearContainer(nodeContainer);
         ClearContainer(lineContainer);
@@ -180,12 +214,8 @@ public class MapScreen : MonoBehaviour
             image.preserveAspect = true;
             image.raycastTarget = true;
 
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.transition = Selectable.Transition.None;
-
             var view = go.AddComponent<MapNodeView>();
-            view.Initialize(data, HandleNodeClicked);
+            view.Initialize(data, HandleNodeClicked, currentMarkerSprite);
 
             _views[data.Id] = view;
         }
@@ -195,25 +225,13 @@ public class MapScreen : MonoBehaviour
 
     private void CreateLines()
     {
-        var lineGo = new GameObject("连线", typeof(RectTransform));
-        lineGo.layer = lineContainer.gameObject.layer;
-
-        var rect = (RectTransform)lineGo.transform;
-        rect.SetParent(lineContainer, false);
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
-
-        _lineGraphic = lineGo.AddComponent<DashedLineGraphic>();
-        _lineGraphic.raycastTarget = false;
-        _lineGraphic.color = lineColor;
-        _lineGraphic.DotRadius = dotRadius;
-        _lineGraphic.DotSpacing = dotSpacing;
+        _lineGraphic = CreateLineGraphic("连线", lineColor, dotRadius, dotSpacing);
+        _glowLineGraphic = CreateLineGraphic("高亮连线", glowLineColor, dotRadius * 1.6f, dotSpacing * 0.9f);
 
         var starts = new List<Vector2>();
         var ends = new List<Vector2>();
 
+        RectTransform rect = (RectTransform)_lineGraphic.transform;
         for (int i = 0; i < _graph.Edges.Count; i++)
         {
             MapEdgeData edge = _graph.Edges[i];
@@ -227,64 +245,85 @@ public class MapScreen : MonoBehaviour
         }
 
         _lineGraphic.SetSegments(starts, ends);
+        _glowLineGraphic.SetSegments(new List<Vector2>(), new List<Vector2>());
     }
 
-    private void InitializeProgression()
+    private DashedLineGraphic CreateLineGraphic(string objectName, Color tint, float radius, float spacing)
     {
-        foreach (var pair in _views)
+        var lineGo = new GameObject(objectName, typeof(RectTransform));
+        lineGo.layer = lineContainer.gameObject.layer;
+
+        var rect = (RectTransform)lineGo.transform;
+        rect.SetParent(lineContainer, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        var graphic = lineGo.AddComponent<DashedLineGraphic>();
+        graphic.raycastTarget = false;
+        graphic.color = tint;
+        graphic.DotRadius = radius;
+        graphic.DotSpacing = spacing;
+        return graphic;
+    }
+
+    /// <summary>只高亮角色所在节点前方、尚未走过的连线。</summary>
+    private void RefreshGlowEdges()
+    {
+        if (_glowLineGraphic == null) return;
+
+        var starts = new List<Vector2>();
+        var ends = new List<Vector2>();
+
+        MapNodeView fromView;
+        if (_currentNode != null && _views.TryGetValue(_currentNode.Id, out fromView))
         {
-            pair.Value.SetVisited(false);
-            pair.Value.SetUnlocked(pair.Value.Node.Layer == 0);
+            RectTransform rect = (RectTransform)_glowLineGraphic.transform;
+            for (int i = 0; i < _graph.Edges.Count; i++)
+            {
+                MapEdgeData edge = _graph.Edges[i];
+                if (edge.FromId != _currentNode.Id) continue;
+
+                MapNodeView toView;
+                if (!_views.TryGetValue(edge.ToId, out toView)) continue;
+                if (toView.IsVisited) continue;
+
+                starts.Add(rect.InverseTransformPoint(fromView.RectTransform.position));
+                ends.Add(rect.InverseTransformPoint(toView.RectTransform.position));
+            }
         }
+
+        _glowLineGraphic.SetSegments(starts, ends);
     }
 
     private void HandleNodeClicked(MapNodeData node)
     {
+        MapNodeView view;
+        if (!_views.TryGetValue(node.Id, out view)) return;
+        if (!view.IsUnlocked || view.IsVisited || view.IsCurrent) return;
+
         int expectedLayer = _currentNode == null ? 0 : _currentNode.Layer + 1;
         if (node.Layer != expectedLayer) return;
         if (_currentNode != null && !IsConnected(_currentNode.Id, node.Id)) return;
 
-        if (node.Type == MapNodeType.Boss)
-        {
-            _views[node.Id].SetVisited(true);
-            BattleRunState.CurrentLayer = node.Layer;
-            if (!BattleRunState.VisitedNodeIds.Contains(node.Id))
-            {
-                BattleRunState.VisitedNodeIds.Add(node.Id);
-            }
-            Debug.Log("[MapScreen] BossReached");
-            if (BossReached != null) BossReached();
-            return;
-        }
-
         _currentNode = node;
-        _views[node.Id].SetVisited(true);
         BattleRunState.CurrentNodeId = node.Id;
         BattleRunState.CurrentLayer = node.Layer;
         if (!BattleRunState.VisitedNodeIds.Contains(node.Id))
         {
             BattleRunState.VisitedNodeIds.Add(node.Id);
         }
+
+        if (node.Type == MapNodeType.Boss)
+        {
+            Debug.Log("[MapScreen] BossReached");
+            if (BossReached != null) BossReached();
+            return;
+        }
+
         Debug.Log("[MapScreen] NodeEntered: 第 " + (node.Layer + 1) + " 层，类型 " + node.Type);
         if (NodeEntered != null) NodeEntered(node);
-
-        // 同层未选中的节点保持锁定；只解锁与当前节点相连的下一层节点
-        foreach (var pair in _views)
-        {
-            if (pair.Value.Node.Layer == node.Layer && pair.Key != node.Id)
-            {
-                pair.Value.SetUnlocked(false);
-            }
-        }
-        for (int i = 0; i < _graph.Edges.Count; i++)
-        {
-            if (_graph.Edges[i].FromId != node.Id) continue;
-            MapNodeView nextView;
-            if (_views.TryGetValue(_graph.Edges[i].ToId, out nextView))
-            {
-                nextView.SetUnlocked(true);
-            }
-        }
     }
 
     private bool IsConnected(int fromId, int toId)

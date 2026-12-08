@@ -24,6 +24,22 @@ public static class BattleSceneBuilder
 
     private static TMP_FontAsset _font;
 
+    private static Sprite _whiteSprite;
+    private static Sprite WhiteSprite
+    {
+        get
+        {
+            if (_whiteSprite == null)
+            {
+                var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                tex.SetPixel(0, 0, Color.white);
+                tex.Apply();
+                _whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f));
+            }
+            return _whiteSprite;
+        }
+    }
+
     [MenuItem("Tools/轮回牌局/构建与接线战斗场景")]
     public static void BuildAll()
     {
@@ -73,6 +89,11 @@ public static class BattleSceneBuilder
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, false);
         Stretch(background.rectTransform);
 
+        // 背景铺满并保持 16:9（战斗背景运行时赋值，统一按 1536x864 比例，不拉伸变形）
+        var bgArf = background.gameObject.AddComponent<AspectRatioFitter>();
+        bgArf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        bgArf.aspectRatio = 1536f / 864f;
+
         // 角色与敌人
         var playerArt = CreateImage("角色立绘", root, null, Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
@@ -82,14 +103,7 @@ public static class BattleSceneBuilder
             new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
             new Vector2(-470f, 120f), new Vector2(640f, 800f), true);
 
-        // 顶部：生命 / 金币
-        var hpPanel = CreateImage("生命面板", root, null, new Color(0f, 0f, 0f, 0.45f),
-            new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(36f, -30f), new Vector2(210f, 56f), false);
-        var playerHpText = CreateText("生命文本", hpPanel.rectTransform, "68/68", 30f,
-            new Color(1f, 0.88f, 0.82f), TextAlignmentOptions.MidlineLeft);
-        StretchWithPadding(playerHpText.rectTransform, 16f, 8f);
-
+        // 顶部：金币（玩家血量统一由左上角血条显示，不再单独放生命面板）
         var coinPanel = CreateImage("金币面板", root, null, new Color(0f, 0f, 0f, 0.45f),
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(36f, -96f), new Vector2(180f, 50f), false);
@@ -111,10 +125,13 @@ public static class BattleSceneBuilder
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, true);
         Stretch(settingsIcon.rectTransform);
 
-        var deckButton = CreateImage("卡组图标", root, null, Color.white,
+        var deckIcon = CreateImage("卡组图标", root, null, Color.white,
             new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
             new Vector2(-116f, -30f), new Vector2(60f, 60f), true);
-        var deckCountText = CreateText("卡组数量", deckButton.rectTransform, "12", 24f, Color.white,
+        var deckButton = deckIcon.gameObject.AddComponent<Button>();
+        deckButton.targetGraphic = deckIcon;
+        deckButton.transition = Selectable.Transition.ColorTint;
+        var deckCountText = CreateText("卡组数量", deckIcon.rectTransform, "12", 24f, Color.white,
             TextAlignmentOptions.BottomRight);
         StretchWithPadding(deckCountText.rectTransform, 4f, 2f);
 
@@ -139,6 +156,9 @@ public static class BattleSceneBuilder
         var drawIcon = CreateImage("抽牌堆", root, null, Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0.5f),
             new Vector2(250f, 96f), new Vector2(84f, 84f), true);
+        var drawButton = drawIcon.gameObject.AddComponent<Button>();
+        drawButton.targetGraphic = drawIcon;
+        drawButton.transition = Selectable.Transition.ColorTint;
         var drawCount = CreateText("抽牌堆数量", drawIcon.rectTransform, "5", 24f, Color.white,
             TextAlignmentOptions.BottomRight);
         StretchWithPadding(drawCount.rectTransform, 4f, 2f);
@@ -146,6 +166,9 @@ public static class BattleSceneBuilder
         var discardIcon = CreateImage("弃牌堆", root, null, Color.white,
             new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0.5f),
             new Vector2(-250f, 96f), new Vector2(84f, 84f), true);
+        var discardButton = discardIcon.gameObject.AddComponent<Button>();
+        discardButton.targetGraphic = discardIcon;
+        discardButton.transition = Selectable.Transition.ColorTint;
         var discardCount = CreateText("弃牌堆数量", discardIcon.rectTransform, "0", 24f, Color.white,
             TextAlignmentOptions.BottomRight);
         StretchWithPadding(discardCount.rectTransform, 4f, 2f);
@@ -154,29 +177,16 @@ public static class BattleSceneBuilder
         Sprite forwardSprite = LoadSprite("Assets/战斗界面/按钮/前进.png");
         var endTurnButton = CreateButton("结束回合按钮", root, forwardSprite, Color.white,
             new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0.5f),
-            new Vector2(-80f, 210f), new Vector2(220f, 86f));
+            new Vector2(-80f, 210f), new Vector2(330f, 96f));
         var endTurnImage = endTurnButton.GetComponent<Image>();
-        endTurnImage.preserveAspect = true;
-        var endTurnText = CreateText("结束回合文本", endTurnButton.GetComponent<RectTransform>(), "结束回合", 28f,
-            new Color(0.98f, 0.94f, 0.8f), TextAlignmentOptions.Center);
-        StretchWithPadding(endTurnText.rectTransform, 24f, 8f);
-        endTurnText.fontStyle = FontStyles.Bold;
+        endTurnImage.preserveAspect = false;
 
-        // 血条
-        var playerHpBar = CreateHpBar(root, "玩家血条", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0f, 300f), new Vector2(360f, 40f), out var playerHpFill, out var playerHpBarText);
+        // 血条：玩家血条放在左上角（替代原生命面板位置，唯一血量显示），敌人血条留在敌人下方
+        var playerHpBar = CreateHpBar(root, "玩家血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(141f, -50f), new Vector2(210f, 40f), out var playerHpFill, out var playerHpBarText);
 
         var enemyHpBar = CreateHpBar(root, "敌人血条", new Vector2(1f, 0f), new Vector2(1f, 0f),
-            new Vector2(-520f, 300f), new Vector2(320f, 36f), out var enemyHpFill, out var enemyHpBarText);
-
-        // 敌人意图
-        var intentIcon = CreateImage("意图图标", root, null, Color.white,
-            new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0.5f),
-            new Vector2(-470f, 800f), new Vector2(72f, 72f), true);
-        var intentText = CreateText("意图数值", intentIcon.rectTransform, "9", 30f, Color.white,
-            TextAlignmentOptions.Center);
-        Stretch(intentText.rectTransform);
-        intentText.fontStyle = FontStyles.Bold;
+            new Vector2(-300f, 300f), new Vector2(320f, 36f), out var enemyHpFill, out var enemyHpBarText);
 
         // 回合文本
         var turnText = CreateText("回合文本", root, "第 1 回合", 26f, new Color(0.95f, 0.9f, 0.75f),
@@ -187,11 +197,20 @@ public static class BattleSceneBuilder
         turnText.rectTransform.anchoredPosition = new Vector2(0f, -30f);
         turnText.rectTransform.sizeDelta = new Vector2(320f, 40f);
 
-        // 状态图标容器
-        var playerStatusRoot = CreateRect("玩家状态", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0f, 352f), new Vector2(520f, 52f));
+        // 状态图标容器：挂到角色与怪物的头顶上方，运行时统一横向排成一行。
+        var playerStatusRoot = CreateRect("玩家状态", root, new Vector2(0f, 0f), new Vector2(0f, 0f),
+            new Vector2(460f, 900f), new Vector2(420f, 64f));
         var enemyStatusRoot = CreateRect("敌人状态", root, new Vector2(1f, 0f), new Vector2(1f, 0f),
-            new Vector2(-520f, 352f), new Vector2(420f, 52f));
+            new Vector2(-470f, 900f), new Vector2(420f, 64f));
+
+        // 敌人意图：作为头顶那一行的第一个图标，尺寸与状态图标一致。
+        var intentIcon = CreateImage("意图图标", enemyStatusRoot, null, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(56f, 56f), true);
+        var intentText = CreateText("意图数值", intentIcon.rectTransform, "9", 26f, Color.white,
+            TextAlignmentOptions.Center);
+        Stretch(intentText.rectTransform);
+        intentText.fontStyle = FontStyles.Bold;
 
         // 战斗日志
         var logText = CreateText("战斗日志", root, "", 20f, new Color(0.92f, 0.9f, 0.82f),
@@ -205,7 +224,7 @@ public static class BattleSceneBuilder
 
         // 手牌容器
         var handRoot = CreateRect("手牌区", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0f, 30f), new Vector2(1500f, 320f));
+            new Vector2(0f, 30f), new Vector2(1500f, 420f));
         handRoot.pivot = new Vector2(0.5f, 0f);
 
         var hintText = CreateText("操作提示", root, "", 26f, new Color(0.98f, 0.85f, 0.4f),
@@ -215,6 +234,48 @@ public static class BattleSceneBuilder
         hintText.rectTransform.pivot = new Vector2(0.5f, 0f);
         hintText.rectTransform.anchoredPosition = new Vector2(0f, 400f);
         hintText.rectTransform.sizeDelta = new Vector2(700f, 40f);
+
+        // 牌堆查看面板：总卡组 / 抽牌堆 / 弃牌堆共用，标题随查看内容变化
+        var pilePanel = CreateOptionPanel(root, "牌堆面板", "卡组", out RectTransform pileFrame,
+            out Button pileCloseButton, out TMP_Text pileTitleText);
+        // 卡牌用滚动视窗承载，避免牌多时溢出选项框
+        var scrollGo = new GameObject("牌堆滚动", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+        var scrollRect = (RectTransform)scrollGo.transform;
+        scrollRect.SetParent(pileFrame, false);
+        scrollRect.anchorMin = new Vector2(0.5f, 1f);
+        scrollRect.anchorMax = new Vector2(0.5f, 1f);
+        scrollRect.pivot = new Vector2(0.5f, 1f);
+        scrollRect.anchoredPosition = new Vector2(0f, -128f);
+        scrollRect.sizeDelta = new Vector2(1320f, 560f);
+        var scrollImg = scrollGo.GetComponent<Image>();
+        scrollImg.sprite = WhiteSprite;
+        scrollImg.color = new Color(1f, 1f, 1f, 0.001f);
+        scrollImg.raycastTarget = true;
+        var scrollSr = scrollGo.GetComponent<ScrollRect>();
+        scrollSr.viewport = scrollRect;
+        scrollSr.horizontal = false;
+        scrollSr.vertical = true;
+        scrollSr.movementType = ScrollRect.MovementType.Clamped;
+        scrollSr.scrollSensitivity = 40f;
+
+        var pileCardsGo = new GameObject("牌堆卡牌容器", typeof(RectTransform), typeof(GridLayoutGroup), typeof(ContentSizeFitter));
+        var pileCardRoot = (RectTransform)pileCardsGo.transform;
+        pileCardRoot.SetParent(scrollRect, false);
+        pileCardRoot.anchorMin = new Vector2(0.5f, 1f);
+        pileCardRoot.anchorMax = new Vector2(0.5f, 1f);
+        pileCardRoot.pivot = new Vector2(0.5f, 1f);
+        pileCardRoot.anchoredPosition = Vector2.zero;
+        pileCardRoot.sizeDelta = new Vector2(1320f, 0f);
+        var pileFitter = pileCardsGo.GetComponent<ContentSizeFitter>();
+        pileFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        pileFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        var pileGrid = pileCardsGo.GetComponent<GridLayoutGroup>();
+        pileGrid.cellSize = new Vector2(240f, 360f);
+        pileGrid.spacing = new Vector2(24f, 24f);
+        pileGrid.childAlignment = TextAnchor.UpperCenter;
+        pileGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        pileGrid.constraintCount = 5;
+        scrollSr.content = pileCardRoot;
 
         // 结果面板
         var resultPanel = CreatePanel("结果面板", root, new Color(0f, 0f, 0f, 0.72f));
@@ -273,16 +334,21 @@ public static class BattleSceneBuilder
 
         FillContent(content);
         FillScreen(screen, content, background, playerArt, enemyArt,
-            playerHpBarText, playerHpText, enemyHpBarText,
+            playerHpBarText, null, enemyHpBarText,
             energyText, coinText, deckCountText, drawCount, discardCount, turnText, keyText,
             intentText, logText, hintText, resultTitle,
-            playerHpFill, enemyHpFill, energyImage, coinIcon, drawIcon, discardIcon, deckButton,
+            playerHpFill, enemyHpFill, energyImage, coinIcon, drawIcon, discardIcon, deckIcon,
             intentIcon, settingsIcon,
             handRoot, playerStatusRoot, enemyStatusRoot,
             endTurnButton.GetComponent<Button>(), settingsButton.GetComponent<Button>(),
             resultReturnButton.GetComponent<Button>(), settingsReturnButton.GetComponent<Button>(),
             settingsCloseButton.GetComponent<Button>(),
-            resultPanel, settingsPanel, null);
+            resultPanel, settingsPanel, null,
+            deckButton, drawButton, discardButton,
+            pilePanel, pileCloseButton, pileTitleText, pileCardRoot);
+
+        // 接回战斗动画（角色/怪物的攻击、受击动作与打击反馈），保证重建场景不丢失
+        AnimationSetup.SetupAnimations();
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
@@ -328,7 +394,9 @@ public static class BattleSceneBuilder
         RectTransform handRoot, RectTransform playerStatusRoot, RectTransform enemyStatusRoot,
         Button endTurnButton, Button settingsButton, Button resultReturnButton,
         Button settingsReturnButton, Button settingsCloseButton,
-        GameObject resultPanel, GameObject settingsPanel, GameObject swapHint)
+        GameObject resultPanel, GameObject settingsPanel, GameObject swapHint,
+        Button deckButton, Button drawButton, Button discardButton,
+        GameObject pilePanel, Button pileCloseButton, TMP_Text pileTitleText, RectTransform pileCardRoot)
     {
         screen.content = content;
         screen.backgroundImage = background;
@@ -373,6 +441,14 @@ public static class BattleSceneBuilder
         screen.resultPanel = resultPanel;
         screen.settingsPanel = settingsPanel;
         screen.swapHint = swapHint;
+
+        screen.deckButton = deckButton;
+        screen.drawPileButton = drawButton;
+        screen.discardPileButton = discardButton;
+        screen.pilePanel = pilePanel;
+        screen.pileCloseButton = pileCloseButton;
+        screen.pileTitleText = pileTitleText;
+        screen.pileCardRoot = pileCardRoot;
     }
 
     // ------------------------------------------------------------------ 接线其它场景
@@ -509,6 +585,50 @@ public static class BattleSceneBuilder
         button.targetGraphic = image;
         button.transition = Selectable.Transition.ColorTint;
         return button;
+    }
+
+    /// <summary>创建与营地统一的选项框（遮罩 + 木板框 + 标题 + 关闭按钮），默认隐藏。</summary>
+    private static GameObject CreateOptionPanel(Transform parent, string panelName, string title,
+        out RectTransform frameRect, out Button closeButton, out TMP_Text titleText)
+    {
+        var panel = new GameObject(panelName, typeof(RectTransform));
+        var panelRect = (RectTransform)panel.transform;
+        panelRect.SetParent(parent, false);
+        Stretch(panelRect);
+
+        var backdrop = CreateImage("遮罩", panelRect, null, new Color(0f, 0f, 0f, 0.62f),
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, false);
+        Stretch(backdrop.rectTransform);
+
+        var frame = CreateImage("选项框", panelRect, LoadSprite("Assets/营地界面/选项框.png"), Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(1560f, 800f), false);
+        frameRect = frame.rectTransform;
+
+        titleText = CreateText("选项框标题", frameRect, title, 52f,
+            new Color(1f, 0.86f, 0.55f), TextAlignmentOptions.Center);
+        var titleRect = titleText.rectTransform;
+        titleRect.anchorMin = new Vector2(0f, 1f);
+        titleRect.anchorMax = new Vector2(1f, 1f);
+        titleRect.pivot = new Vector2(0.5f, 1f);
+        // 名字压在选项框上沿的木边内侧，既不在框内空白区也不出框
+        titleRect.offsetMin = new Vector2(0f, -100f);
+        titleRect.offsetMax = new Vector2(0f, -30f);
+        titleText.fontStyle = FontStyles.Bold;
+
+        var closeImage = CreateImage("关闭按钮", frameRect, null, new Color(0.32f, 0.19f, 0.13f, 0.95f),
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 54f), new Vector2(360f, 72f), false);
+        closeButton = closeImage.gameObject.AddComponent<Button>();
+        closeButton.targetGraphic = closeImage;
+        closeButton.transition = Selectable.Transition.ColorTint;
+
+        var closeText = CreateText("关闭文本", closeImage.rectTransform, "关闭", 48f,
+            new Color(0.98f, 0.94f, 0.86f), TextAlignmentOptions.Center);
+        Stretch(closeText.rectTransform);
+
+        panel.SetActive(false);
+        return panel;
     }
 
     private static Image CreateHpBar(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax,

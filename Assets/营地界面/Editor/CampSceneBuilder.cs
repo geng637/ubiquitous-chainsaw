@@ -70,6 +70,11 @@ public static class CampSceneBuilder
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, false);
         Stretch(backgroundImage.rectTransform);
 
+        // 背景铺满并保持原始比例（EnvelopeParent：超出部分裁切，不拉伸变形）
+        var bgArf = backgroundImage.gameObject.AddComponent<AspectRatioFitter>();
+        bgArf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        if (background != null) bgArf.aspectRatio = background.rect.width / background.rect.height;
+
         // 顶部渐隐条：让标题在明亮背景上也看得清
         var titleStrip = CreateImage("标题背景", root, null, new Color(0f, 0f, 0f, 0.55f),
             new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),

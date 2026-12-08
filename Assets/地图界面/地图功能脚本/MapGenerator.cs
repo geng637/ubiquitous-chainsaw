@@ -3,16 +3,24 @@ using System.Collections.Generic;
 /// <summary>
 /// 五层随机地图生成器。与显示完全分离，只依赖 System.Random，
 /// 相同 seed 一定生成相同地图。
+/// 结构：第 1 层只有 1 个出发点，第 2~4 层各 3 个节点，第 5 层为 BOSS；
+/// 第 2 层的 3 个节点全部连向第 1 层的唯一节点。
 /// </summary>
 public static class MapGenerator
 {
-    public const int ContentLayerCount = 4;   // 4 个内容层
-    public const int NodesPerLayer = 3;       // 内容层每层 3 个节点
+    public const int ContentLayerCount = 4;   // 4 个内容层（第 1 层是唯一出发点）
+    public const int NodesPerLayer = 3;       // 第 2~4 层每层 3 个节点
+    public const int FirstChoiceLayer = 1;    // 第一个可选层
     public const int TotalLayerCount = 5;     // 4 内容层 + 1 BOSS 层
     public const int BossLayer = 4;
-    public const int BossNodeId = ContentLayerCount * NodesPerLayer; // 12
+    public const int StartNodeId = 0;
+    public const int BossNodeId = 10;         // 1 + 3 + 3 + 3
 
-    // 横向布局：从下往上改为从左往右，第 5 个是 BOSS 层
+    // 每层节点数量，以及每层第一个节点的 Id
+    private static readonly int[] LayerNodeCounts = { 1, 3, 3, 3, 1 };
+    private static readonly int[] LayerFirstNodeId = { 0, 1, 4, 7, 10 };
+
+    // 横向布局：从左往右，第 5 个是 BOSS 层
     private static readonly float[] LayerX = { 0.17f, 0.335f, 0.50f, 0.665f, 0.83f };
     private static readonly float[] ColumnY = { 0.28f, 0.50f, 0.72f };
 
@@ -22,30 +30,24 @@ public static class MapGenerator
         var rng = new System.Random(seed);
         var graph = new MapGraph { Seed = seed };
 
-        for (int layer = 0; layer < ContentLayerCount; layer++)
+        for (int layer = 0; layer < TotalLayerCount; layer++)
         {
-            for (int col = 0; col < NodesPerLayer; col++)
+            int count = LayerNodeCounts[layer];
+            bool single = count == 1;
+
+            for (int col = 0; col < count; col++)
             {
                 graph.Nodes.Add(new MapNodeData
                 {
-                    Id = layer * NodesPerLayer + col,
+                    Id = LayerFirstNodeId[layer] + col,
                     Layer = layer,
                     Column = col,
-                    X = Clamp01(LayerX[layer] + (float)(rng.NextDouble() * 2.0 - 1.0) * 0.012f),
-                    Y = Clamp01(ColumnY[col] + (float)(rng.NextDouble() * 2.0 - 1.0) * 0.018f)
+                    Type = layer == BossLayer ? MapNodeType.Boss : MapNodeType.Normal,
+                    X = single ? LayerX[layer] : Clamp01(LayerX[layer] + (float)(rng.NextDouble() * 2.0 - 1.0) * 0.012f),
+                    Y = single ? 0.5f : Clamp01(ColumnY[col] + (float)(rng.NextDouble() * 2.0 - 1.0) * 0.018f)
                 });
             }
         }
-
-        graph.Nodes.Add(new MapNodeData
-        {
-            Id = BossNodeId,
-            Layer = BossLayer,
-            Column = 0,
-            Type = MapNodeType.Boss,
-            X = LayerX[BossLayer],
-            Y = 0.5f
-        });
 
         AssignTypes(graph, rng);
         BuildEdges(graph, rng);
@@ -62,29 +64,42 @@ public static class MapGenerator
             return false;
         }
 
+        int total = 0;
+        for (int i = 0; i < LayerNodeCounts.Length; i++) total += LayerNodeCounts[i];
+
         int[] layerCounts = new int[TotalLayerCount];
         for (int i = 0; i < graph.Nodes.Count; i++)
         {
             layerCounts[graph.Nodes[i].Layer]++;
         }
 
-        bool countsOk = graph.Nodes.Count == 13
-            && layerCounts[0] == 3 && layerCounts[1] == 3 && layerCounts[2] == 3
-            && layerCounts[3] == 3 && layerCounts[4] == 1;
+        bool countsOk = graph.Nodes.Count == total;
+        for (int i = 0; i < TotalLayerCount && countsOk; i++)
+        {
+            if (layerCounts[i] != LayerNodeCounts[i]) countsOk = false;
+        }
         AddResult(messages, ref ok, countsOk,
-            "层级节点数 3/3/3/3/1（实际 " + string.Join("/", layerCounts) + "，" + graph.Nodes.Count + " 个节点）");
+            "层级节点数 1/3/3/3/1（实际 " + string.Join("/", layerCounts) + "，" + graph.Nodes.Count + " 个节点）");
+
+        bool startLinksOk = true;
+        for (int col = 0; col < NodesPerLayer; col++)
+        {
+            if (!HasEdge(graph, StartNodeId, LayerFirstNodeId[FirstChoiceLayer] + col)) startLinksOk = false;
+        }
+        AddResult(messages, ref ok, startLinksOk, "第 1 层唯一节点连向第 2 层全部 3 个节点");
 
         bool pathTypesOk =
-            GetType(graph, 1) == MapNodeType.Normal &&
-            GetType(graph, 4) == MapNodeType.Shop &&
-            GetType(graph, 7) == MapNodeType.Elite &&
-            GetType(graph, 10) == MapNodeType.Campfire &&
+            GetType(graph, 2) == MapNodeType.Normal &&
+            GetType(graph, 5) == MapNodeType.Shop &&
+            GetType(graph, 8) == MapNodeType.Elite &&
             GetType(graph, BossNodeId) == MapNodeType.Boss;
         bool pathEdgesOk =
-            HasEdge(graph, 1, 4) && HasEdge(graph, 4, 7) &&
-            HasEdge(graph, 7, 10) && HasEdge(graph, 10, BossNodeId);
+            HasEdge(graph, 2, 5) && HasEdge(graph, 5, 8) && HasEdge(graph, 8, BossNodeId);
         AddResult(messages, ref ok, pathTypesOk && pathEdgesOk,
-            "保底路线 普通→商店→精英→篝火→BOSS " + (pathTypesOk && pathEdgesOk ? "已连通" : "未连通"));
+            "保底路线 普通→商店→精英→BOSS " + (pathTypesOk && pathEdgesOk ? "已连通" : "未连通"));
+
+        AddResult(messages, ref ok, CountType(graph, MapNodeType.Campfire) >= 1,
+            "篝火节点存在（实际 " + CountType(graph, MapNodeType.Campfire) + "）");
 
         int maxOut = 0;
         bool hasDeadEnd = false;
@@ -112,18 +127,18 @@ public static class MapGenerator
         int normalCount = CountType(graph, MapNodeType.Normal);
         AddResult(messages, ref ok, normalCount >= 4, "普通节点数 >= 4（实际 " + normalCount + "）");
 
-        bool layerOneClean = true;
+        bool firstChoiceClean = true;
         for (int i = 0; i < graph.Nodes.Count; i++)
         {
             var node = graph.Nodes[i];
-            if (node.Layer == 0 &&
+            if (node.Layer == FirstChoiceLayer &&
                 (node.Type == MapNodeType.Elite || node.Type == MapNodeType.Campfire))
             {
-                layerOneClean = false;
+                firstChoiceClean = false;
                 break;
             }
         }
-        AddResult(messages, ref ok, layerOneClean, "第 1 层没有精英/篝火");
+        AddResult(messages, ref ok, firstChoiceClean, "第 2 层没有精英/篝火");
 
         bool specialUnique = true;
         for (int layer = 0; layer < ContentLayerCount && specialUnique; layer++)
@@ -157,13 +172,14 @@ public static class MapGenerator
 
     private static void AssignTypes(MapGraph graph, System.Random rng)
     {
-        // 保底中间列：普通→商店→精英→篝火
+        // 保底：起点和第 2 层中列是普通，第 3 层中列是商店，第 4 层中列是精英、左列是篝火
         var forced = new Dictionary<int, MapNodeType>
         {
-            { 1, MapNodeType.Normal },
-            { 4, MapNodeType.Shop },
-            { 7, MapNodeType.Elite },
-            { 10, MapNodeType.Campfire }
+            { StartNodeId, MapNodeType.Normal },
+            { 2, MapNodeType.Normal },
+            { 5, MapNodeType.Shop },
+            { 7, MapNodeType.Campfire },
+            { 8, MapNodeType.Elite }
         };
 
         var usedSpecials = new Dictionary<int, HashSet<MapNodeType>>();
@@ -186,9 +202,9 @@ public static class MapGenerator
 
             var options = new List<MapNodeType>();
             options.Add(MapNodeType.Normal);
-            if (node.Layer == 0)
+            if (node.Layer <= FirstChoiceLayer)
             {
-                // 第 1 层不出现精英/篝火
+                // 第一个可选层不出现精英/篝火
                 if (!usedSpecials[node.Layer].Contains(MapNodeType.Shop)) options.Add(MapNodeType.Shop);
             }
             else
@@ -216,23 +232,28 @@ public static class MapGenerator
 
     private static void BuildEdges(MapGraph graph, System.Random rng)
     {
-        // 保底中间列真实连线
-        AddEdge(graph, 1, 4);
-        AddEdge(graph, 4, 7);
-        AddEdge(graph, 7, 10);
-        AddEdge(graph, 10, BossNodeId);
+        // 第 2 层 3 个节点全部连向第 1 层的唯一节点
+        for (int col = 0; col < NodesPerLayer; col++)
+        {
+            AddEdge(graph, StartNodeId, LayerFirstNodeId[FirstChoiceLayer] + col);
+        }
 
-        // 内容层节点向前连 1-2 条；同列优先、再相邻列，减少交叉
-        for (int layer = 0; layer < ContentLayerCount - 1; layer++)
+        // 保底路线：普通 → 商店 → 精英 → BOSS
+        AddEdge(graph, 2, 5);
+        AddEdge(graph, 5, 8);
+        AddEdge(graph, 8, BossNodeId);
+
+        // 第 2~3 层节点向前连 1-2 条；同列优先、再相邻列，减少交叉
+        for (int layer = FirstChoiceLayer; layer < ContentLayerCount - 1; layer++)
         {
             for (int col = 0; col < NodesPerLayer; col++)
             {
-                var node = graph.GetNode(layer * NodesPerLayer + col);
+                var node = graph.GetNode(LayerFirstNodeId[layer] + col);
                 int want = 1 + (rng.Next(100) < 45 ? 1 : 0);
                 var targetCols = GetTargetColumns(col, rng);
                 for (int i = 0; i < targetCols.Count && node.Outgoing.Count < want; i++)
                 {
-                    int targetId = (layer + 1) * NodesPerLayer + targetCols[i];
+                    int targetId = LayerFirstNodeId[layer + 1] + targetCols[i];
                     AddEdge(graph, node.Id, targetId);
                 }
             }
@@ -241,7 +262,7 @@ public static class MapGenerator
         // 最后一层 3 个节点全部连向唯一 BOSS
         for (int col = 0; col < NodesPerLayer; col++)
         {
-            AddEdge(graph, (ContentLayerCount - 1) * NodesPerLayer + col, BossNodeId);
+            AddEdge(graph, LayerFirstNodeId[ContentLayerCount - 1] + col, BossNodeId);
         }
     }
 

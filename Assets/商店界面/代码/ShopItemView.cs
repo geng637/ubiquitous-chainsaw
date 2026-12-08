@@ -15,17 +15,21 @@ public class ShopItemView : MonoBehaviour
     private Action<ShopItemData> _onClickItem;
     private CanvasGroup _canvasGroup;
     private Image _background;
-    private Color _normalColor = Color.white;
     private bool _sold;
 
-    private const float DimAlpha = 0.45f;
-    private const float BrightAlpha = 1f;
-    private const float SoldAlpha = 0.2f;
+    /// <summary>未选中时的透明度，选中后恢复为完全不透明并轻微放大。</summary>
+    private const float UnselectedAlpha = 0.4f;
+    private const float SelectedScale = 1.08f;
+    private const float SoldAlpha = 0.25f;
+
+    /// <summary>这张卡对应的数据 Id（第五张「查看牌组」为 __deck__）。</summary>
+    public string ItemId { get { return _data != null ? _data.itemId : null; } }
 
     void Awake()
     {
         _background = GetComponent<Image>();
-        if (_background != null) _normalColor = _background.color;
+        // 去掉卡牌底部的白色底板，只显示卡面本身
+        if (_background != null) _background.color = new Color(1f, 1f, 1f, 0f);
 
         if (ItemButton == null) ItemButton = GetComponent<Button>();
         if (ItemButton == null) ItemButton = gameObject.AddComponent<Button>();
@@ -65,16 +69,12 @@ public class ShopItemView : MonoBehaviour
             SetSelected(false);
     }
 
-    /// <summary>未选中的卡牌半透明，选中后完全不透明。</summary>
+    /// <summary>选中时去掉半透明并放大，未选中时半透明显示。</summary>
     public void SetSelected(bool selected)
     {
         if (_sold) return;
-
-        if (_canvasGroup != null)
-            _canvasGroup.alpha = selected ? BrightAlpha : DimAlpha;
-
-        if (_background != null)
-            _background.color = selected ? new Color(1f, 0.85f, 0.5f, 1f) : _normalColor;
+        if (_canvasGroup != null) _canvasGroup.alpha = selected ? 1f : UnselectedAlpha;
+        transform.localScale = selected ? new Vector3(SelectedScale, SelectedScale, 1f) : Vector3.one;
     }
 
     public void MarkSold()
@@ -88,6 +88,7 @@ public class ShopItemView : MonoBehaviour
     private void ApplySoldVisual()
     {
         if (_canvasGroup != null) _canvasGroup.alpha = SoldAlpha;
+        transform.localScale = Vector3.one;
         if (PriceText != null) PriceText.text = "已购买";
         if (NameText != null) NameText.color = new Color(0.6f, 0.6f, 0.6f);
         if (LockImage != null) LockImage.gameObject.SetActive(false);

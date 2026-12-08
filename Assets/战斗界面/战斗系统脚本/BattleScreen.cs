@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -58,16 +59,30 @@ public class BattleScreen : MonoBehaviour
     public GameObject settingsPanel;
     public GameObject swapHint;
 
+    [Header("牌堆查看")]
+    public Button deckButton;
+    public Button drawPileButton;
+    public Button discardPileButton;
+    public GameObject pilePanel;
+    public Button pileCloseButton;
+    public TMP_Text pileTitleText;
+    public RectTransform pileCardRoot;
+
     private BattleSession _session;
     private bool _isFinalVictory;
     private TextMeshProUGUI _clearSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
+    private readonly List<GameObject> _pileViews = new List<GameObject>();
     private readonly List<GameObject> _playerStatusIcons = new List<GameObject>();
     private readonly List<GameObject> _enemyStatusIcons = new List<GameObject>();
 
-    private const float CardWidth = 180f;
-    private const float CardHeight = 270f;
+    private RectTransform _pileFrame;
+    private Image _pileBackdrop;
+    private Coroutine _pileSlideRoutine;
+
+    private const float CardWidth = 240f;
+    private const float CardHeight = 360f;
 
     private static Sprite _hpFillSprite;
 
@@ -101,6 +116,7 @@ public class BattleScreen : MonoBehaviour
 
         if (resultPanel != null) resultPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(false);
+        if (pilePanel != null) pilePanel.SetActive(false);
 
         AppendLog("遭遇 " + enemyConfig.Name + "！");
         RefreshAll();
@@ -130,6 +146,149 @@ public class BattleScreen : MonoBehaviour
         if (resultReturnButton != null) resultReturnButton.onClick.AddListener(ReturnToMap);
         if (settingsReturnButton != null) settingsReturnButton.onClick.AddListener(ReturnToMap);
         if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(ToggleSettings);
+        if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
+        if (drawPileButton != null) drawPileButton.onClick.AddListener(OpenDrawPile);
+        if (discardPileButton != null) discardPileButton.onClick.AddListener(OpenDiscardPile);
+        if (pileCloseButton != null) pileCloseButton.onClick.AddListener(ClosePilePanel);
+    }
+
+    /// <summary>右上角总卡组：整局拥有的全部卡牌（抽牌堆 + 手牌 + 弃牌堆）。</summary>
+    public void OpenDeckPile()
+    {
+        if (_session == null) return;
+        var all = new List<CardInstance>(_session.DrawPile);
+        all.AddRange(_session.Hand);
+        all.AddRange(_session.DiscardPile);
+        ShowPile("总卡组", all);
+    }
+
+    /// <summary>左下角抽牌堆：当前还能抽到的卡牌。</summary>
+    public void OpenDrawPile()
+    {
+        if (_session == null) return;
+        ShowPile("剩余卡牌", _session.DrawPile);
+    }
+
+    /// <summary>右下角弃牌堆：本回合已经打出（丢弃）的卡牌。</summary>
+    public void OpenDiscardPile()
+    {
+        if (_session == null) return;
+        ShowPile("已打出卡牌", _session.DiscardPile);
+    }
+
+    public void ClosePilePanel()
+    {
+        if (pilePanel == null || !pilePanel.activeSelf) return;
+        PlayPileSlide(false);
+    }
+
+    private void ShowPile(string title, List<CardInstance> cards)
+    {
+        if (pilePanel == null) return;
+
+        EnsurePileRefs();
+        RebuildPileCards(cards);
+        if (pileTitleText != null)
+        {
+            pileTitleText.text = title + "（" + cards.Count + " 张）";
+            pileTitleText.gameObject.SetActive(true);
+        }
+        pilePanel.SetActive(true);
+        pilePanel.transform.SetAsLastSibling();
+        PlayPileSlide(true);
+    }
+
+    private void EnsurePileRefs()
+    {
+        if (_pileFrame == null && pilePanel != null)
+        {
+            var frame = pilePanel.transform.Find("选项框");
+            if (frame != null) _pileFrame = frame as RectTransform;
+            var backdrop = pilePanel.transform.Find("遮罩");
+            if (backdrop != null) _pileBackdrop = backdrop.GetComponent<Image>();
+        }
+    }
+
+    private void PlayPileSlide(bool show)
+    {
+        EnsurePileRefs();
+        if (_pileSlideRoutine != null) StopCoroutine(_pileSlideRoutine);
+        _pileSlideRoutine = StartCoroutine(PileSlideRoutine(show));
+    }
+
+    /// <summary>选项框从屏幕上方滑入 / 向上滑出，遮罩同步淡入淡出。</summary>
+    private IEnumerator PileSlideRoutine(bool show)
+    {
+        const float duration = 0.32f;
+        const float offscreenY = 1180f;
+        float fromY = show ? offscreenY : 0f;
+        float toY = show ? 0f : offscreenY;
+
+        if (_pileFrame != null) _pileFrame.anchoredPosition = new Vector2(0f, fromY);
+        if (_pileBackdrop != null)
+        {
+            var c = _pileBackdrop.color;
+            c.a = show ? 0f : 0.62f;
+            _pileBackdrop.color = c;
+        }
+
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float k = Mathf.Clamp01(t / duration);
+            float ease = show ? (1f - Mathf.Pow(1f - k, 3f)) : (k * k);
+            if (_pileFrame != null)
+                _pileFrame.anchoredPosition = new Vector2(0f, Mathf.Lerp(fromY, toY, ease));
+            if (_pileBackdrop != null)
+            {
+                var c = _pileBackdrop.color;
+                c.a = Mathf.Lerp(show ? 0f : 0.62f, show ? 0.62f : 0f, ease);
+                _pileBackdrop.color = c;
+            }
+            yield return null;
+        }
+
+        if (_pileFrame != null) _pileFrame.anchoredPosition = new Vector2(0f, toY);
+        if (!show && pilePanel != null) pilePanel.SetActive(false);
+        _pileSlideRoutine = null;
+    }
+
+    private void RebuildPileCards(List<CardInstance> cards)
+    {
+        for (int i = 0; i < _pileViews.Count; i++)
+        {
+            if (_pileViews[i] == null) continue;
+            // 先摘出网格再销毁，避免同一帧内新旧卡牌同时占位
+            _pileViews[i].SetActive(false);
+            _pileViews[i].transform.SetParent(null, false);
+            Destroy(_pileViews[i]);
+        }
+        _pileViews.Clear();
+
+        if (pileCardRoot == null || cards == null) return;
+
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var go = new GameObject("牌堆卡牌_" + (i + 1),
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.layer = pileCardRoot.gameObject.layer;
+            go.transform.SetParent(pileCardRoot, false);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = cards[i].Def.Art;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+
+            _pileViews.Add(go);
+        }
+
+        if (pileCardRoot != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(pileCardRoot);
+            var sr = pileCardRoot.GetComponentInParent<ScrollRect>();
+            if (sr != null) sr.verticalNormalizedPosition = 1f;
+        }
     }
 
     /// <summary>当前战斗中的玩家生命值，供存读档在战斗内保存时取实时血量。</summary>
@@ -141,6 +300,9 @@ public class BattleScreen : MonoBehaviour
     private void Update()
     {
         if (_session == null) return;
+
+        // 牌堆面板打开时屏蔽快捷键，避免查看卡组时误出牌或结束回合
+        if (pilePanel != null && pilePanel.activeSelf) return;
 
         if (Input.GetKeyDown(KeyCode.Space)) OnEndTurnClicked();
 
@@ -219,8 +381,8 @@ public class BattleScreen : MonoBehaviour
 
         UpdateIntent();
         RebuildHand();
-        RebuildStatusIcons(playerStatusRoot, player, _playerStatusIcons, new Vector2(-1f, 0f));
-        RebuildStatusIcons(enemyStatusRoot, enemy, _enemyStatusIcons, new Vector2(-1f, 0f));
+        RebuildStatusIcons(playerStatusRoot, player, _playerStatusIcons, null);
+        RebuildStatusIcons(enemyStatusRoot, enemy, _enemyStatusIcons, intentIcon);
 
         if (hintText != null)
         {
@@ -320,7 +482,7 @@ public class BattleScreen : MonoBehaviour
         }
     }
 
-    private void RebuildStatusIcons(RectTransform root, Combatant combatant, List<GameObject> cache, Vector2 start)
+    private void RebuildStatusIcons(RectTransform root, Combatant combatant, List<GameObject> cache, Image leading)
     {
         for (int i = 0; i < cache.Count; i++)
         {
@@ -334,7 +496,31 @@ public class BattleScreen : MonoBehaviour
 
         if (root == null) return;
 
-        float x = start.x;
+        // 先统计有效状态数（意图图标算行首一个），整行在头顶容器里居中排列
+        int statusCount = 0;
+        foreach (var pair in combatant.Statuses)
+        {
+            if (pair.Value <= 0) continue;
+            if (content.GetStatusIcon(pair.Key) == null) continue;
+            statusCount++;
+        }
+        const float iconSize = 56f;
+        const float iconStep = 64f;
+        bool hasLeading = leading != null && leading.gameObject.activeSelf;
+        int totalCount = statusCount + (hasLeading ? 1 : 0);
+        float x = -(totalCount - 1) * iconStep * 0.5f;
+
+        if (hasLeading)
+        {
+            var leadRect = leading.rectTransform;
+            leadRect.anchorMin = new Vector2(0.5f, 0.5f);
+            leadRect.anchorMax = new Vector2(0.5f, 0.5f);
+            leadRect.pivot = new Vector2(0.5f, 0.5f);
+            leadRect.sizeDelta = new Vector2(iconSize, iconSize);
+            leadRect.anchoredPosition = new Vector2(x, 0f);
+            x += iconStep;
+        }
+
         foreach (var pair in combatant.Statuses)
         {
             if (pair.Value <= 0) continue;
@@ -345,10 +531,10 @@ public class BattleScreen : MonoBehaviour
             go.layer = root.gameObject.layer;
             var rect = (RectTransform)go.transform;
             rect.SetParent(root, false);
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = new Vector2(42f, 42f);
+            rect.sizeDelta = new Vector2(iconSize, iconSize);
             rect.anchoredPosition = new Vector2(x, 0f);
 
             var image = go.AddComponent<Image>();
@@ -376,7 +562,7 @@ public class BattleScreen : MonoBehaviour
             text.outlineColor = new Color(0f, 0f, 0f, 0.9f);
 
             cache.Add(go);
-            x += 50f;
+            x += iconStep;
         }
     }
 
