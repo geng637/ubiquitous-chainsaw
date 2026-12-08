@@ -107,6 +107,9 @@ public static class BattleRunState
     /// <summary>本次进入营地是否已经使用过休息机会（休息与锻造二选一，每次营地重置）。</summary>
     public static bool RestUsedThisVisit;
 
+    /// <summary>本局在商店销毁卡牌的次数，最多 3 次，价格逐次递增。</summary>
+    public static int DestroyUsedCount;
+
     public static BattleNodeType PendingNode = BattleNodeType.Normal;
     public static int MapSeed;
     public static int CurrentNodeId = -1;
@@ -124,6 +127,7 @@ public static class BattleRunState
         SaveSystem.ClearPendingDeck();
         ForgeUsedThisVisit = false;
         RestUsedThisVisit = false;
+        DestroyUsedCount = 0;
         MapSeed = 0;
         CurrentNodeId = -1;
         CurrentLayer = -1;

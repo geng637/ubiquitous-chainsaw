@@ -79,7 +79,12 @@ public static class SaveLoadUI
     public static void ShowLoad()
     {
         SaveLoadPanel panel = GetPanel();
-        if (panel != null) panel.Open(false);
+        if (panel == null)
+        {
+            Debug.LogError("[SaveLoadUI] 打开读档面板失败：场景里找不到可用的 Canvas。");
+            return;
+        }
+        panel.Open(false);
     }
 
     private static SaveLoadPanel GetPanel()
@@ -159,7 +164,16 @@ public static class SaveLoadUI
     // 主菜单：复制「开始」按钮的样式，插入一个「读档」
     private static void InstallMainMenuEntry()
     {
-        if (GameObject.Find("存档读档_读档按钮") != null) return;
+        BindMainMenuSettings();
+
+        // 场景里可能残留一个没有绑定事件的读档按钮（例如在 Play 中保存过场景），
+        // 这种情况下也要重新绑定，否则点击永远没有反应
+        GameObject existing = GameObject.Find("存档读档_读档按钮");
+        if (existing != null)
+        {
+            BindLoadButton(existing);
+            return;
+        }
 
         GameObject menuObject = GameObject.Find("文字菜单");
         if (menuObject == null)
@@ -185,13 +199,6 @@ public static class SaveLoadUI
                 if (jumps[i] != null) Object.Destroy(jumps[i]);
             }
 
-            Button button = buttonGo.GetComponent<Button>();
-            if (button != null)
-            {
-                button.onClick = new Button.ButtonClickedEvent();
-                button.onClick.AddListener(ShowLoad);
-            }
-
             TextMeshProUGUI label = buttonGo.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null) label.text = "读档";
 
@@ -202,8 +209,30 @@ public static class SaveLoadUI
             Button created = CreateStyledButton(menu, "存档读档_读档按钮", "读档");
             RectTransform rt = (RectTransform)created.transform;
             rt.sizeDelta = new Vector2(200f, 60f);
-            created.onClick.AddListener(ShowLoad);
+            buttonGo = created.gameObject;
         }
+
+        BindLoadButton(buttonGo);
+    }
+
+    /// <summary>把「读档」按钮的点击事件与可交互状态重置干净，避免残留按钮点不动。</summary>
+    private static void BindLoadButton(GameObject buttonGo)
+    {
+        if (buttonGo == null) return;
+
+        Button button = buttonGo.GetComponent<Button>();
+        if (button == null) button = buttonGo.AddComponent<Button>();
+
+        Image image = buttonGo.GetComponent<Image>();
+        if (image != null)
+        {
+            image.raycastTarget = true;
+            if (button.targetGraphic == null) button.targetGraphic = image;
+        }
+
+        button.interactable = true;
+        button.onClick = new Button.ButtonClickedEvent();
+        button.onClick.AddListener(ShowLoad);
     }
 
     // 地图：右上角「设置」，里面再提供存档等选项
@@ -272,20 +301,47 @@ public static class SaveLoadUI
         Transform panel = screen.settingsPanel.transform;
         if (panel.Find("存档读档_存档按钮") != null) return;
 
-        MovePanelChild(panel, "设置标题", new Vector2(0f, 230f));
-        MovePanelChild(panel, "设置返回地图按钮", new Vector2(0f, 20f));
-        MovePanelChild(panel, "继续按钮", new Vector2(0f, -80f));
+        MovePanelChild(panel, "设置标题", new Vector2(0f, 260f));
+        MovePanelChild(panel, "设置返回地图按钮", new Vector2(0f, -40f));
+        MovePanelChild(panel, "继续按钮", new Vector2(0f, -130f));
 
         Button button = CreateStyledButton(panel, "存档读档_存档按钮", "存档");
         RectTransform rt = (RectTransform)button.transform;
         rt.anchorMin = new Vector2(0.5f, 0.5f);
         rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(0f, 120f);
+        rt.anchoredPosition = new Vector2(0f, 150f);
         rt.sizeDelta = new Vector2(300f, 72f);
 
         button.onClick.AddListener(ShowSave);
         button.transform.SetAsLastSibling();
+
+        Button volumeButton = CreateStyledButton(panel, "声音设置按钮", "音量设置");
+        RectTransform volumeRt = (RectTransform)volumeButton.transform;
+        volumeRt.anchorMin = new Vector2(0.5f, 0.5f);
+        volumeRt.anchorMax = new Vector2(0.5f, 0.5f);
+        volumeRt.pivot = new Vector2(0.5f, 0.5f);
+        volumeRt.anchoredPosition = new Vector2(0f, 55f);
+        volumeRt.sizeDelta = new Vector2(300f, 72f);
+
+        volumeButton.onClick.AddListener(AudioSettingsPanel.Show);
+        volumeButton.transform.SetAsLastSibling();
+    }
+
+    /// <summary>主菜单的「设置」按钮打开音量设置面板。</summary>
+    private static void BindMainMenuSettings()
+    {
+        GameObject menuObject = GameObject.Find("文字菜单");
+        if (menuObject == null) return;
+
+        Transform settings = menuObject.transform.Find("设置");
+        if (settings == null) return;
+
+        Button button = settings.GetComponent<Button>();
+        if (button == null) return;
+
+        button.onClick = new Button.ButtonClickedEvent();
+        button.onClick.AddListener(AudioSettingsPanel.Show);
     }
 
     private static void MovePanelChild(Transform panel, string childName, Vector2 position)

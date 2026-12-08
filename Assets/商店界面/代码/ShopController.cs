@@ -188,12 +188,32 @@ public class ShopController : MonoBehaviour
             return;
         }
 
+        if (BattleRunState.DestroyUsedCount >= DestroyPrice.Length)
+        {
+            ShowTip("本局销毁次数已用完（最多 " + DestroyPrice.Length + " 次）");
+            _selectedDeckCardId = null;
+            UpdateButtons();
+            return;
+        }
+
+        int cost = DestroyPrice[BattleRunState.DestroyUsedCount];
+        if (BattleRunState.Coins < cost)
+        {
+            ShowTip("金币不足，销毁需要 " + cost + " 金币");
+            return;
+        }
+
         string cardName = GetCardName(_selectedDeckCardId);
         int deckIndex = BattleRunState.Deck.FindIndex(c => c != null && c.Id == _selectedDeckCardId);
         if (deckIndex >= 0)
         {
             BattleRunState.Deck.RemoveAt(deckIndex);
-            ShowTip("已销毁：" + cardName);
+            BattleRunState.Coins -= cost;
+            BattleRunState.DestroyUsedCount++;
+            RefreshCoins();
+
+            int left = DestroyPrice.Length - BattleRunState.DestroyUsedCount;
+            ShowTip("已销毁：" + cardName + "（-" + cost + " 金币，剩余 " + left + " 次）");
         }
         else
             ShowTip("牌组中没有这张牌");
@@ -202,14 +222,18 @@ public class ShopController : MonoBehaviour
         UpdateButtons();
     }
 
+    /// <summary>第 1/2/3 次销毁的价格，超过次数后不再允许销毁。</summary>
+    private static readonly int[] DestroyPrice = { 50, 75, 100 };
+
     void UpdateButtons()
     {
         if (confirmBtn != null)
             confirmBtn.interactable = _selectedShopItem != null && !_selectedShopItem.isLocked;
 
-        // 销毁按钮只在选中第五张「查看牌组」时才响应
+        // 销毁按钮只在选中第五张「查看牌组」且还有销毁次数时才响应
         if (_destroyBtn != null)
-            _destroyBtn.interactable = _selectedView != null && _selectedView.ItemId == DeckCardId;
+            _destroyBtn.interactable = _selectedView != null && _selectedView.ItemId == DeckCardId
+                && BattleRunState.DestroyUsedCount < DestroyPrice.Length;
     }
 
     void RefreshCoins()

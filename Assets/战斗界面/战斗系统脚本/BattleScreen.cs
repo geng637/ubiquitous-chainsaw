@@ -67,9 +67,15 @@ public class BattleScreen : MonoBehaviour
     public Button pileCloseButton;
     public TMP_Text pileTitleText;
     public RectTransform pileCardRoot;
+    public Sprite pileFrameSprite;
 
     private BattleSession _session;
     private bool _isFinalVictory;
+    private GameObject _rewardOverlay;
+    private readonly List<CardDefinition> _rewardPicked = new List<CardDefinition>();
+    private readonly List<Image> _rewardCardImages = new List<Image>();
+    private CardDefinition _rewardSelected;
+    private Button _rewardConfirm;
     private TextMeshProUGUI _clearSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
@@ -111,6 +117,8 @@ public class BattleScreen : MonoBehaviour
         _session.OnEnded += HandleBattleEnded;
         _session.OnLog += AppendLog;
 
+        EnsurePilePanel();
+        EnsurePileButtons();
         ApplyStaticArt(enemyConfig);
         WireButtons();
 
@@ -127,6 +135,8 @@ public class BattleScreen : MonoBehaviour
         if (backgroundImage != null) backgroundImage.sprite = content.GetBackground(BattleRunState.PendingNode);
         if (playerImage != null) playerImage.sprite = content.GetCharacterArt(BattleRunState.Character);
         if (enemyImage != null) enemyImage.sprite = enemyConfig.Art;
+        ApplyPlayerLayout();
+        ApplyEnemyLayout();
 
         // Image 的 Filled 模式必须依赖 Sprite 才会按 fillAmount 裁切，这里补一个纯白 Sprite 给血条填充
         if (enemyHpFill != null && enemyHpFill.sprite == null) enemyHpFill.sprite = GetHpFillSprite();
@@ -137,6 +147,70 @@ public class BattleScreen : MonoBehaviour
         if (discardIconImage != null) discardIconImage.sprite = content.discardPileIcon;
         if (deckIconImage != null) deckIconImage.sprite = content.deckIcon;
         if (settingsIconImage != null) settingsIconImage.sprite = content.settingsIcon;
+    }
+
+    /// <summary>两位角色的立绘统一成相同视觉高度，避免缇亚比钥鸦明显偏大。</summary>
+    private void ApplyPlayerLayout()
+    {
+        if (playerImage == null) return;
+
+        Sprite sprite = playerImage.sprite;
+        if (sprite == null) return;
+
+        RectTransform rt = playerImage.rectTransform;
+        float aspect = sprite.rect.width / Mathf.Max(1f, sprite.rect.height);
+        float targetHeight = 620f;
+        float targetWidth = targetHeight * aspect;
+
+        // pivot 在脚底，调整尺寸时保持底边位置不变
+        float oldHeight = rt.sizeDelta.y;
+        float bottom = rt.anchoredPosition.y - rt.pivot.y * oldHeight;
+        rt.sizeDelta = new Vector2(targetWidth, targetHeight);
+        rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, bottom + rt.pivot.y * targetHeight);
+    }
+
+    /// <summary>普通怪物缩小到与角色相仿的体型，并把状态/意图图标行放到怪物头顶。</summary>
+    private void ApplyEnemyLayout()
+    {
+        if (enemyImage == null) return;
+
+        RectTransform enemyRt = enemyImage.rectTransform;
+
+        if (BattleRunState.PendingNode == BattleNodeType.Normal)
+        {
+            Vector2 target = new Vector2(460f, 620f);
+            float oldHeight = enemyRt.sizeDelta.y;
+            float bottom = enemyRt.anchoredPosition.y - enemyRt.pivot.y * oldHeight;
+            enemyRt.sizeDelta = target;
+            enemyRt.anchoredPosition = new Vector2(enemyRt.anchoredPosition.x, bottom + enemyRt.pivot.y * target.y);
+        }
+
+        PlaceStatusRowAboveHead();
+    }
+
+    /// <summary>把敌人状态/意图图标整行贴到怪物立绘头顶中央。</summary>
+    private void PlaceStatusRowAboveHead()
+    {
+        if (enemyImage == null || enemyStatusRoot == null) return;
+
+        RectTransform enemyRt = enemyImage.rectTransform;
+
+        Vector3[] corners = new Vector3[4];
+        enemyRt.GetWorldCorners(corners);
+        float worldWidth = corners[2].x - corners[0].x;
+        float worldHeight = corners[1].y - corners[0].y;
+
+        Sprite sprite = enemyImage.sprite;
+        if (enemyImage.preserveAspect && sprite != null && worldHeight > 0.01f)
+        {
+            float spriteAspect = sprite.rect.width / Mathf.Max(1f, sprite.rect.height);
+            float rectAspect = worldWidth / worldHeight;
+            if (spriteAspect > rectAspect) worldHeight = worldWidth / spriteAspect;
+        }
+
+        float worldTop = corners[0].y + worldHeight;
+        float worldCenterX = (corners[0].x + corners[2].x) * 0.5f;
+        enemyStatusRoot.position = new Vector3(worldCenterX, worldTop + 48f, enemyRt.position.z);
     }
 
     private void WireButtons()
@@ -174,6 +248,166 @@ public class BattleScreen : MonoBehaviour
     {
         if (_session == null) return;
         ShowPile("已打出卡牌", _session.DiscardPile);
+    }
+
+    /// <summary>牌堆面板缺失时运行时兜底创建：选项框背景 + 可滚动卡牌区 + 关闭按钮。</summary>
+    private void EnsurePilePanel()
+    {
+        if (pilePanel != null && pileCardRoot != null) return;
+
+        Transform root = resultPanel != null ? resultPanel.transform.parent : transform;
+
+        var panelGo = new GameObject("PilePanel", typeof(RectTransform));
+        panelGo.transform.SetParent(root, false);
+        var panelRt = panelGo.GetComponent<RectTransform>();
+        panelRt.anchorMin = Vector2.zero;
+        panelRt.anchorMax = Vector2.one;
+        panelRt.offsetMin = Vector2.zero;
+        panelRt.offsetMax = Vector2.zero;
+
+        // 遮罩：点击空白处关闭
+        var backdropGo = new GameObject("遮罩", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        backdropGo.transform.SetParent(panelGo.transform, false);
+        var backdropRt = backdropGo.GetComponent<RectTransform>();
+        backdropRt.anchorMin = Vector2.zero;
+        backdropRt.anchorMax = Vector2.one;
+        backdropRt.offsetMin = Vector2.zero;
+        backdropRt.offsetMax = Vector2.zero;
+
+        Image backdrop = backdropGo.GetComponent<Image>();
+        backdrop.color = new Color(0f, 0f, 0f, 0.62f);
+        backdrop.raycastTarget = true;
+
+        Button backdropButton = backdropGo.GetComponent<Button>();
+        backdropButton.transition = Selectable.Transition.None;
+        backdropButton.onClick.AddListener(ClosePilePanel);
+
+        // 选项框背景
+        var frameGo = new GameObject("选项框", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        frameGo.transform.SetParent(panelGo.transform, false);
+        var frameRt = frameGo.GetComponent<RectTransform>();
+        SetCenteredRect(frameRt, Vector2.zero, new Vector2(1500f, 740f));
+
+        Image frameImage = frameGo.GetComponent<Image>();
+        frameImage.sprite = pileFrameSprite;
+        frameImage.color = pileFrameSprite != null ? Color.white : new Color(0.18f, 0.13f, 0.09f, 0.98f);
+        frameImage.raycastTarget = true;
+
+        TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
+
+        pileTitleText = CreateRewardText(frameGo.transform, "标题", "卡牌", font,
+            new Vector2(-60f, 296f), new Vector2(800f, 60f), 40f,
+            new Color(1f, 0.90f, 0.62f), FontStyles.Bold);
+
+        var closeGo = new GameObject("关闭", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        closeGo.transform.SetParent(frameGo.transform, false);
+        SetCenteredRect(closeGo.GetComponent<RectTransform>(), new Vector2(610f, 296f), new Vector2(130f, 64f));
+
+        Image closeImage = closeGo.GetComponent<Image>();
+        closeImage.color = new Color(0.52f, 0.20f, 0.16f, 1f);
+
+        pileCloseButton = closeGo.GetComponent<Button>();
+        pileCloseButton.targetGraphic = closeImage;
+        pileCloseButton.onClick.AddListener(ClosePilePanel);
+
+        CreateRewardText(closeGo.transform, "Label", "关闭", font,
+            Vector2.zero, new Vector2(120f, 52f), 30f, Color.white, FontStyles.Bold);
+
+        // 可滚动卡牌区
+        var scrollGo = new GameObject("Scroll", typeof(RectTransform), typeof(ScrollRect));
+        scrollGo.transform.SetParent(frameGo.transform, false);
+        var scrollRt = scrollGo.GetComponent<RectTransform>();
+        SetCenteredRect(scrollRt, new Vector2(0f, -40f), new Vector2(1340f, 520f));
+
+        ScrollRect scroll = scrollGo.GetComponent<ScrollRect>();
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 40f;
+
+        var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D));
+        viewportGo.transform.SetParent(scrollGo.transform, false);
+        var viewportRt = viewportGo.GetComponent<RectTransform>();
+        viewportRt.anchorMin = Vector2.zero;
+        viewportRt.anchorMax = Vector2.one;
+        viewportRt.offsetMin = Vector2.zero;
+        viewportRt.offsetMax = Vector2.zero;
+        viewportRt.pivot = new Vector2(0f, 1f);
+
+        Image viewportImage = viewportGo.GetComponent<Image>();
+        viewportImage.color = new Color(0f, 0f, 0f, 0.10f);
+        scroll.viewport = viewportRt;
+
+        var contentGo = new GameObject("Content", typeof(RectTransform));
+        contentGo.transform.SetParent(viewportGo.transform, false);
+        var contentRt = contentGo.GetComponent<RectTransform>();
+        contentRt.anchorMin = new Vector2(0f, 1f);
+        contentRt.anchorMax = new Vector2(1f, 1f);
+        contentRt.pivot = new Vector2(0.5f, 1f);
+        contentRt.anchoredPosition = Vector2.zero;
+        contentRt.sizeDelta = Vector2.zero;
+
+        GridLayoutGroup grid = contentGo.AddComponent<GridLayoutGroup>();
+        grid.cellSize = new Vector2(190f, 262f);
+        grid.spacing = new Vector2(16f, 16f);
+        grid.padding = new RectOffset(20, 20, 20, 20);
+        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        grid.constraintCount = 6;
+        grid.childAlignment = TextAnchor.UpperLeft;
+
+        ContentSizeFitter fitter = contentGo.AddComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        scroll.content = contentRt;
+
+        pilePanel = panelGo;
+        pileCardRoot = contentRt;
+        panelGo.SetActive(false);
+    }
+
+    /// <summary>三个牌堆入口若在场景里丢了 Button 组件，按名字兜底补上，保证点击能打开面板。</summary>
+    private void EnsurePileButtons()
+    {
+        if (deckButton == null) deckButton = EnsureButtonOn("卡组图标");
+        if (drawPileButton == null) drawPileButton = EnsureButtonOn("抽牌堆");
+        if (discardPileButton == null) discardPileButton = EnsureButtonOn("弃牌堆");
+    }
+
+    /// <summary>找到指定名字的 UI 对象，没有 Button 就补一个，返回可绑定事件的 Button。</summary>
+    private Button EnsureButtonOn(string objectName)
+    {
+        Transform target = FindInScene(objectName);
+        if (target == null) return null;
+
+        Button button = target.GetComponent<Button>();
+        if (button == null) button = target.gameObject.AddComponent<Button>();
+
+        Image graphic = target.GetComponent<Image>();
+        if (graphic != null) button.targetGraphic = graphic;
+
+        button.transition = Selectable.Transition.None;
+        return button;
+    }
+
+    private static Transform FindInScene(string name)
+    {
+        foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            Transform found = FindDeep(root.transform, name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Transform FindDeep(Transform parent, string name)
+    {
+        if (parent.name == name) return parent;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform found = FindDeep(parent.GetChild(i), name);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     public void ClosePilePanel()
@@ -513,6 +747,8 @@ public class BattleScreen : MonoBehaviour
         if (hasLeading)
         {
             var leadRect = leading.rectTransform;
+            // 意图图标要并入状态行，必须先挂到行容器下，否则锚点相对的是画布而不是头顶那一行
+            leadRect.SetParent(root, false);
             leadRect.anchorMin = new Vector2(0.5f, 0.5f);
             leadRect.anchorMax = new Vector2(0.5f, 0.5f);
             leadRect.pivot = new Vector2(0.5f, 0.5f);
@@ -596,7 +832,177 @@ public class BattleScreen : MonoBehaviour
             }
         }
 
+        // 通过怪物关卡后，从该角色剩余的 5 张卡里随机抽 3 张供玩家挑选
+        if (victory) ShowCardReward();
+
         RefreshAll();
+    }
+
+    /// <summary>胜利后弹出卡牌奖励选项框：随机 3 张（可重复），选中一张后按「选择」加入牌组。</summary>
+    private void ShowCardReward()
+    {
+        if (content == null) return;
+
+        List<CardDefinition> pool = CardDatabase.BuildRewardPool(BattleRunState.Character,
+            content.GetCards(BattleRunState.Character));
+        if (pool.Count == 0) return;
+
+        _rewardPicked.Clear();
+        _rewardCardImages.Clear();
+        _rewardSelected = null;
+        for (int i = 0; i < 3; i++) _rewardPicked.Add(pool[UnityEngine.Random.Range(0, pool.Count)]);
+
+        Transform root = resultPanel != null ? resultPanel.transform.parent : transform;
+
+        _rewardOverlay = new GameObject("CardRewardOverlay", typeof(RectTransform), typeof(Image));
+        _rewardOverlay.transform.SetParent(root, false);
+
+        RectTransform overlayRt = _rewardOverlay.GetComponent<RectTransform>();
+        overlayRt.anchorMin = Vector2.zero;
+        overlayRt.anchorMax = Vector2.one;
+        overlayRt.offsetMin = Vector2.zero;
+        overlayRt.offsetMax = Vector2.zero;
+
+        Image dim = _rewardOverlay.GetComponent<Image>();
+        dim.color = new Color(0f, 0f, 0f, 0.86f);
+        dim.raycastTarget = true;
+        _rewardOverlay.transform.SetAsLastSibling();
+
+        var panel = new GameObject("RewardPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Outline));
+        panel.transform.SetParent(_rewardOverlay.transform, false);
+        SetCenteredRect(panel.GetComponent<RectTransform>(), Vector2.zero, new Vector2(1320f, 750f));
+
+        Image panelImage = panel.GetComponent<Image>();
+        panelImage.color = new Color(0.15f, 0.11f, 0.08f, 0.98f);
+
+        Outline panelOutline = panel.GetComponent<Outline>();
+        panelOutline.effectColor = new Color(0.86f, 0.70f, 0.42f, 0.55f);
+        panelOutline.effectDistance = new Vector2(3f, -3f);
+
+        TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
+
+        CreateRewardText(panel.transform, "RewardTitle", "战斗胜利 · 选择一张卡牌", font,
+            new Vector2(0f, 300f), new Vector2(1100f, 64f), 44f,
+            new Color(1f, 0.88f, 0.55f), FontStyles.Bold);
+
+        for (int i = 0; i < _rewardPicked.Count; i++)
+        {
+            CardDefinition card = _rewardPicked[i];
+            float x = (i - 1) * 380f;
+
+            var cardGo = new GameObject("RewardCard" + i, typeof(RectTransform), typeof(CanvasRenderer),
+                typeof(Image), typeof(Button));
+            cardGo.transform.SetParent(panel.transform, false);
+            SetCenteredRect(cardGo.GetComponent<RectTransform>(), new Vector2(x, 55f), new Vector2(270f, 372f));
+
+            Image cardImage = cardGo.GetComponent<Image>();
+            cardImage.sprite = card.Art;
+            cardImage.preserveAspect = true;
+            cardImage.raycastTarget = true;
+            _rewardCardImages.Add(cardImage);
+
+            Button button = cardGo.GetComponent<Button>();
+            button.targetGraphic = cardImage;
+            button.transition = Selectable.Transition.None;
+
+            int index = i;
+            button.onClick.AddListener(() => SelectRewardCard(index));
+
+            CreateRewardText(panel.transform, "RewardName" + i, card.DisplayName, font,
+                new Vector2(x, -175f), new Vector2(360f, 46f), 30f,
+                new Color(1f, 0.93f, 0.78f), FontStyles.Bold);
+        }
+
+        var confirmGo = new GameObject("RewardConfirm", typeof(RectTransform), typeof(CanvasRenderer),
+            typeof(Image), typeof(Outline), typeof(Button));
+        confirmGo.transform.SetParent(panel.transform, false);
+        SetCenteredRect(confirmGo.GetComponent<RectTransform>(), new Vector2(0f, -300f), new Vector2(320f, 84f));
+
+        Image confirmImage = confirmGo.GetComponent<Image>();
+        confirmImage.color = new Color(0.36f, 0.26f, 0.20f, 1f);
+
+        Outline confirmOutline = confirmGo.GetComponent<Outline>();
+        confirmOutline.effectColor = new Color(0f, 0f, 0f, 0.55f);
+        confirmOutline.effectDistance = new Vector2(2f, -2f);
+
+        _rewardConfirm = confirmGo.GetComponent<Button>();
+        _rewardConfirm.targetGraphic = confirmImage;
+        _rewardConfirm.transition = Selectable.Transition.None;
+        _rewardConfirm.interactable = false;
+        _rewardConfirm.onClick.AddListener(ConfirmReward);
+
+        CreateRewardText(confirmGo.transform, "ConfirmLabel", "选择", font,
+            Vector2.zero, new Vector2(300f, 70f), 38f,
+            new Color(1f, 0.94f, 0.82f), FontStyles.Bold);
+
+        // 默认把第一张作为高亮前的“未选中”状态
+        for (int i = 0; i < _rewardCardImages.Count; i++)
+            _rewardCardImages[i].color = new Color(1f, 1f, 1f, 0.5f);
+    }
+
+    /// <summary>点卡牌只是选中（高亮），不直接加入牌组。</summary>
+    private void SelectRewardCard(int index)
+    {
+        if (index < 0 || index >= _rewardPicked.Count) return;
+
+        _rewardSelected = _rewardPicked[index];
+
+        for (int i = 0; i < _rewardCardImages.Count; i++)
+        {
+            bool on = i == index;
+            _rewardCardImages[i].color = on ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            _rewardCardImages[i].rectTransform.localScale = on ? new Vector3(1.06f, 1.06f, 1f) : Vector3.one;
+        }
+
+        if (_rewardConfirm != null)
+        {
+            _rewardConfirm.interactable = true;
+            Image img = _rewardConfirm.targetGraphic as Image;
+            if (img != null) img.color = new Color(0.70f, 0.40f, 0.16f, 1f);
+        }
+    }
+
+    private void ConfirmReward()
+    {
+        if (_rewardSelected == null) return;
+        PickRewardCard(_rewardSelected);
+    }
+
+    private void PickRewardCard(CardDefinition card)
+    {
+        if (card == null) return;
+
+        BattleRunState.Deck.Add(card);
+        AppendLog("获得卡牌：" + card.DisplayName);
+
+        if (_rewardOverlay != null)
+        {
+            Destroy(_rewardOverlay);
+            _rewardOverlay = null;
+        }
+
+        _rewardSelected = null;
+        _rewardConfirm = null;
+        _rewardPicked.Clear();
+        _rewardCardImages.Clear();
+    }
+
+    private TextMeshProUGUI CreateRewardText(Transform parent, string name, string content, TMP_FontAsset font,
+        Vector2 position, Vector2 size, float fontSize, Color color, FontStyles style)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer));
+        go.transform.SetParent(parent, false);
+
+        TextMeshProUGUI text = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = content;
+        text.fontSize = fontSize;
+        text.fontStyle = style;
+        text.color = color;
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+        SetCenteredRect(text.rectTransform, position, size);
+        return text;
     }
 
     /// <summary>最终 BOSS 胜利：复用现有结果面板，改成通关结算。</summary>

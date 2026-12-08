@@ -236,7 +236,8 @@ public static class SaveSystem
         if (!_hasPendingDeck) return false;
         _hasPendingDeck = false;
 
-        List<CardDefinition> bases = CardDatabase.BuildDeck(character, baseArts);
+        // 用全部 9 张卡建立映射，否则存档里的奖励卡（非起始卡）会被丢掉
+        List<CardDefinition> bases = CardDatabase.BuildAllCards(character, baseArts);
         var byId = new Dictionary<string, CardDefinition>();
         for (int i = 0; i < bases.Count; i++)
         {

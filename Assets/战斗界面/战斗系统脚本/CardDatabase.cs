@@ -7,8 +7,8 @@ using UnityEngine;
 /// </summary>
 public static class CardDatabase
 {
-    /// <summary>构建某个角色的初始卡组（9 张各 1 张 + 3 张重复 = 12 张）。</summary>
-    public static List<CardDefinition> BuildDeck(BattleCharacter character, Sprite[] arts)
+    /// <summary>某个角色的全部 9 张卡定义。</summary>
+    public static List<CardDefinition> BuildAllCards(BattleCharacter character, Sprite[] arts)
     {
         var list = new List<CardDefinition>();
 
@@ -33,10 +33,6 @@ public static class CardDatabase
             list.Add(Make("tia_changming", "长明", "下回合获得3费。", 1, CardType.Skill, Art(arts, 8),
                 new CardEffect { nextTurnEnergy = 3 }));
 
-            // 3 张重复：燃薪、火种、破晓
-            list.Add(list[0]);
-            list.Add(list[5]);
-            list.Add(list[7]);
         }
         else
         {
@@ -59,13 +55,58 @@ public static class CardDatabase
             list.Add(Make("yaya_chihen", "齿痕", "造成7伤害。施加1层易伤。", 1, CardType.Attack, Art(arts, 8),
                 new CardEffect { damage = 7, vulnerable = 1 }));
 
-            // 3 张重复：挡板、齿痕、静默
-            list.Add(list[2]);
-            list.Add(list[8]);
-            list.Add(list[7]);
         }
 
         return list;
+    }
+
+    /// <summary>起始卡组：缇亚 长明1/破晓3/微光2/燃薪4；钥鸦 齿痕3/铜锈1/挡板4/铜心2。</summary>
+    public static List<CardDefinition> BuildDeck(BattleCharacter character, Sprite[] arts)
+    {
+        List<CardDefinition> all = BuildAllCards(character, arts);
+        var list = new List<CardDefinition>();
+
+        if (character == BattleCharacter.Tia)
+        {
+            AddCopies(list, all, "tia_changming", 1);
+            AddCopies(list, all, "tia_poxiao", 3);
+            AddCopies(list, all, "tia_weiguang", 2);
+            AddCopies(list, all, "tia_ranxin", 4);
+        }
+        else
+        {
+            AddCopies(list, all, "yaya_chihen", 3);
+            AddCopies(list, all, "yaya_tongxiu", 1);
+            AddCopies(list, all, "yaya_dangban", 4);
+            AddCopies(list, all, "yaya_tongxin", 2);
+        }
+
+        return list;
+    }
+
+    /// <summary>该角色剩下的 5 张卡，作为普通/精英/BOSS 关卡的战斗奖励池。</summary>
+    public static List<CardDefinition> BuildRewardPool(BattleCharacter character, Sprite[] arts)
+    {
+        List<CardDefinition> all = BuildAllCards(character, arts);
+        var pool = new List<CardDefinition>();
+
+        for (int i = 0; i < all.Count; i++)
+        {
+            string id = all[i].Id;
+            bool starter = character == BattleCharacter.Tia
+                ? (id == "tia_changming" || id == "tia_poxiao" || id == "tia_weiguang" || id == "tia_ranxin")
+                : (id == "yaya_chihen" || id == "yaya_tongxiu" || id == "yaya_dangban" || id == "yaya_tongxin");
+            if (!starter) pool.Add(all[i]);
+        }
+
+        return pool;
+    }
+
+    private static void AddCopies(List<CardDefinition> target, List<CardDefinition> all, string id, int count)
+    {
+        CardDefinition card = all.Find(c => c != null && c.Id == id);
+        if (card == null) return;
+        for (int i = 0; i < count; i++) target.Add(card);
     }
 
     /// <summary>按强化卡图生成一张独立的强化卡牌，不影响卡组中的其他重复牌。</summary>

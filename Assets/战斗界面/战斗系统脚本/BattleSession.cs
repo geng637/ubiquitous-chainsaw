@@ -234,6 +234,8 @@ public class BattleSession
         {
             int damage = CalculatePlayerDamage(e.damage);
             int dealt = Enemy.TakeDamage(damage);
+            AudioManager.PlayPlayerAttack();
+            if (dealt > 0) AudioManager.PlayHit();
             Log("对 " + Enemy.Name + " 造成 " + damage + " 伤害（实际 " + dealt + "）。");
         }
 
@@ -366,6 +368,8 @@ public class BattleSession
         {
             int final = CalculateEnemyDamage(damage);
             int dealt = Player.TakeDamage(final);
+            AudioManager.PlayEnemyAttack();
+            if (dealt > 0) AudioManager.PlayHit();
             Log(Enemy.Name + " 攻击，造成 " + final + " 伤害（实际 " + dealt + "）。");
         }
 
