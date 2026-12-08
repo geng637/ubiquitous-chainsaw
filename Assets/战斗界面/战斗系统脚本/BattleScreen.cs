@@ -76,6 +76,8 @@ public class BattleScreen : MonoBehaviour
     private readonly List<Image> _rewardCardImages = new List<Image>();
     private CardDefinition _rewardSelected;
     private Button _rewardConfirm;
+    private GameObject _defeatPanel;
+    private int _battleStartHp;
     private TextMeshProUGUI _clearSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
@@ -116,6 +118,7 @@ public class BattleScreen : MonoBehaviour
         _session.OnChanged += RefreshAll;
         _session.OnEnded += HandleBattleEnded;
         _session.OnLog += AppendLog;
+        _battleStartHp = BattleRunState.Hp;
 
         EnsurePilePanel();
         EnsurePileButtons();
@@ -811,11 +814,19 @@ public class BattleScreen : MonoBehaviour
 
     private void HandleBattleEnded(bool victory)
     {
-        // 胜利保留剩余生命；失败视为重整旗鼓，回满生命再回地图
-        BattleRunState.ApplyBattleResult(victory ? _session.Player.Hp : _session.Player.MaxHp);
+        // 失败：不改动生命值，交给失败面板选择「再来一次」或「返回主界面」
+        if (!victory)
+        {
+            ShowDefeatPanel();
+            RefreshAll();
+            return;
+        }
+
+        // 胜利保留剩余生命
+        BattleRunState.ApplyBattleResult(_session.Player.Hp);
 
         // 最终 BOSS 胜利：在现有结果面板上换成通关结算
-        if (victory && BattleRunState.PendingNode == BattleNodeType.Boss)
+        if (BattleRunState.PendingNode == BattleNodeType.Boss)
         {
             ShowFinalVictoryPanel();
             RefreshAll();
@@ -827,15 +838,95 @@ public class BattleScreen : MonoBehaviour
             resultPanel.SetActive(true);
             if (resultTitle != null)
             {
-                resultTitle.text = victory ? "战斗胜利" : "战斗失败";
-                resultTitle.color = victory ? new Color(0.95f, 0.82f, 0.35f) : new Color(0.85f, 0.3f, 0.3f);
+                resultTitle.text = "战斗胜利";
+                resultTitle.color = new Color(0.95f, 0.82f, 0.35f);
             }
         }
 
         // 通过怪物关卡后，从该角色剩余的 5 张卡里随机抽 3 张供玩家挑选
-        if (victory) ShowCardReward();
+        ShowCardReward();
 
         RefreshAll();
+    }
+
+    /// <summary>战斗失败弹窗：选项框背景，提供「再来一次」和「返回主界面」。</summary>
+    private void ShowDefeatPanel()
+    {
+        if (_defeatPanel != null) return;
+
+        Transform root = resultPanel != null ? resultPanel.transform.parent : transform;
+        TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
+
+        var panelGo = new GameObject("DefeatPanel", typeof(RectTransform));
+        panelGo.transform.SetParent(root, false);
+        var panelRt = panelGo.GetComponent<RectTransform>();
+        panelRt.anchorMin = Vector2.zero;
+        panelRt.anchorMax = Vector2.one;
+        panelRt.offsetMin = Vector2.zero;
+        panelRt.offsetMax = Vector2.zero;
+
+        var backdropGo = new GameObject("遮罩", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        backdropGo.transform.SetParent(panelGo.transform, false);
+        var backdropRt = backdropGo.GetComponent<RectTransform>();
+        backdropRt.anchorMin = Vector2.zero;
+        backdropRt.anchorMax = Vector2.one;
+        backdropRt.offsetMin = Vector2.zero;
+        backdropRt.offsetMax = Vector2.zero;
+        backdropGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.72f);
+
+        var frameGo = new GameObject("选项框", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        frameGo.transform.SetParent(panelGo.transform, false);
+        Image frameImage = frameGo.GetComponent<Image>();
+        frameImage.sprite = pileFrameSprite != null ? pileFrameSprite : Resources.Load<Sprite>("UI/选项框");
+        frameImage.color = frameImage.sprite != null ? Color.white : new Color(0.18f, 0.13f, 0.09f, 0.98f);
+        SetCenteredRect((RectTransform)frameGo.transform, Vector2.zero, new Vector2(1100f, 640f));
+
+        CreateRewardText(frameGo.transform, "标题", "战斗失败", font,
+            new Vector2(0f, 180f), new Vector2(800f, 90f), 56f,
+            new Color(0.86f, 0.28f, 0.24f), FontStyles.Bold);
+        CreateRewardText(frameGo.transform, "副标题", "你被怪物击败了", font,
+            new Vector2(0f, 90f), new Vector2(800f, 60f), 30f,
+            new Color(0.88f, 0.82f, 0.72f), FontStyles.Normal);
+
+        CreatePanelButton(frameGo.transform, "再来一次", "再来一次", new Vector2(0f, -30f),
+            new Vector2(380f, 92f), new Color(0.55f, 0.34f, 0.14f), RetryBattle, font);
+        CreatePanelButton(frameGo.transform, "返回主界面", "返回主界面", new Vector2(0f, -160f),
+            new Vector2(380f, 92f), new Color(0.34f, 0.26f, 0.18f), ReturnToMainMenu, font);
+
+        panelGo.transform.SetAsLastSibling();
+        _defeatPanel = panelGo;
+    }
+
+    private Button CreatePanelButton(Transform parent, string name, string label, Vector2 position,
+        Vector2 size, Color color, UnityEngine.Events.UnityAction onClick, TMP_FontAsset font)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        SetCenteredRect((RectTransform)go.transform, position, size);
+
+        Image image = go.GetComponent<Image>();
+        image.color = color;
+
+        Button button = go.GetComponent<Button>();
+        button.targetGraphic = image;
+        button.onClick.AddListener(onClick);
+
+        CreateRewardText(go.transform, "Label", label, font, Vector2.zero, new Vector2(size.x - 20f, size.y - 16f),
+            34f, Color.white, FontStyles.Bold);
+        return button;
+    }
+
+    /// <summary>再来一次：用本场战斗开始时的生命值重新开始这场战斗。</summary>
+    private void RetryBattle()
+    {
+        BattleRunState.Hp = Mathf.Max(1, _battleStartHp);
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
+
+    /// <summary>返回主界面：回到开始场景。</summary>
+    private void ReturnToMainMenu()
+    {
+        SceneManager.LoadScene("SampleScene");
     }
 
     /// <summary>胜利后弹出卡牌奖励选项框：随机 3 张（可重复），选中一张后按「选择」加入牌组。</summary>
