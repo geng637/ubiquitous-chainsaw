@@ -17,8 +17,8 @@ public class ShopItemView : MonoBehaviour
     private Image _background;
     private bool _sold;
 
-    /// <summary>未选中时的透明度，选中后恢复为完全不透明并轻微放大。</summary>
-    private const float UnselectedAlpha = 0.4f;
+    /// <summary>未选中时也保持正常不透明度，选中后只做轻微放大。</summary>
+    private const float UnselectedAlpha = 1f;
     private const float SelectedScale = 1.08f;
     private const float SoldAlpha = 0.25f;
 
@@ -49,6 +49,8 @@ public class ShopItemView : MonoBehaviour
         if (IconImage != null)
         {
             IconImage.sprite = data.icon;
+            // 卡面固定完全不透明，避免使用预制体里残留的半透明颜色
+            IconImage.color = Color.white;
             IconImage.enabled = data.icon != null;
             IconImage.preserveAspect = true;
         }

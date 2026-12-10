@@ -78,6 +78,10 @@ public class BattleScreen : MonoBehaviour
     private Button _rewardConfirm;
     private GameObject _defeatPanel;
     private int _battleStartHp;
+    private GameObject _blockPanel;
+    private Image _blockIcon;
+    private TMP_Text _blockText;
+    private TMP_Text _intentStatusText;
     private TextMeshProUGUI _clearSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
@@ -108,22 +112,40 @@ public class BattleScreen : MonoBehaviour
             content.GetUpgradedCards(BattleRunState.Character));
 
         EnemyConfig enemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, content.monsterArts);
-        _session = new BattleSession(
-            BattleRunState.Character,
-            BattleRunState.PendingNode,
-            BattleRunState.Deck,
-            enemyConfig,
-            BattleRunState.Hp);
+
+        // 读档或放弃战斗后再次进入该节点时，取回战斗快照接着打，而不是重新开始
+        BattleSnapshot snapshot = SaveSystem.TakePendingBattleSnapshot(
+            BattleRunState.PendingNode, BattleRunState.CurrentNodeId);
+        if (snapshot != null)
+        {
+            _session = BattleSession.RestoreSnapshot(
+                BattleRunState.Character,
+                BattleRunState.PendingNode,
+                enemyConfig,
+                snapshot,
+                BattleRunState.Deck);
+            _battleStartHp = snapshot.battleStartHp > 0 ? snapshot.battleStartHp : BattleRunState.Hp;
+        }
+        else
+        {
+            _session = new BattleSession(
+                BattleRunState.Character,
+                BattleRunState.PendingNode,
+                BattleRunState.Deck,
+                enemyConfig,
+                BattleRunState.Hp);
+            _battleStartHp = BattleRunState.Hp;
+        }
 
         _session.OnChanged += RefreshAll;
         _session.OnEnded += HandleBattleEnded;
         _session.OnLog += AppendLog;
-        _battleStartHp = BattleRunState.Hp;
 
         EnsurePilePanel();
         EnsurePileButtons();
         ApplyStaticArt(enemyConfig);
         WireButtons();
+        EnsureBlockHud();
 
         if (resultPanel != null) resultPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(false);
@@ -221,7 +243,7 @@ public class BattleScreen : MonoBehaviour
         if (endTurnButton != null) endTurnButton.onClick.AddListener(OnEndTurnClicked);
         if (settingsButton != null) settingsButton.onClick.AddListener(ToggleSettings);
         if (resultReturnButton != null) resultReturnButton.onClick.AddListener(ReturnToMap);
-        if (settingsReturnButton != null) settingsReturnButton.onClick.AddListener(ReturnToMap);
+        if (settingsReturnButton != null) settingsReturnButton.onClick.AddListener(AbandonBattle);
         if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(ToggleSettings);
         if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
         if (drawPileButton != null) drawPileButton.onClick.AddListener(OpenDrawPile);
@@ -299,12 +321,12 @@ public class BattleScreen : MonoBehaviour
         TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
 
         pileTitleText = CreateRewardText(frameGo.transform, "标题", "卡牌", font,
-            new Vector2(-60f, 296f), new Vector2(800f, 60f), 40f,
+            new Vector2(-60f, 250f), new Vector2(800f, 60f), 40f,
             new Color(1f, 0.90f, 0.62f), FontStyles.Bold);
 
         var closeGo = new GameObject("关闭", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         closeGo.transform.SetParent(frameGo.transform, false);
-        SetCenteredRect(closeGo.GetComponent<RectTransform>(), new Vector2(610f, 296f), new Vector2(130f, 64f));
+        SetCenteredRect(closeGo.GetComponent<RectTransform>(), new Vector2(556f, 250f), new Vector2(130f, 64f));
 
         Image closeImage = closeGo.GetComponent<Image>();
         closeImage.color = new Color(0.52f, 0.20f, 0.16f, 1f);
@@ -320,7 +342,7 @@ public class BattleScreen : MonoBehaviour
         var scrollGo = new GameObject("Scroll", typeof(RectTransform), typeof(ScrollRect));
         scrollGo.transform.SetParent(frameGo.transform, false);
         var scrollRt = scrollGo.GetComponent<RectTransform>();
-        SetCenteredRect(scrollRt, new Vector2(0f, -40f), new Vector2(1340f, 520f));
+        SetCenteredRect(scrollRt, new Vector2(0f, -40f), new Vector2(1280f, 520f));
 
         ScrollRect scroll = scrollGo.GetComponent<ScrollRect>();
         scroll.horizontal = false;
@@ -534,6 +556,12 @@ public class BattleScreen : MonoBehaviour
         get { return _session != null ? _session.Player.Hp : BattleRunState.Hp; }
     }
 
+    /// <summary>当前战斗会话，供存档记录整场战斗的进度快照。</summary>
+    public BattleSession Session
+    {
+        get { return _session; }
+    }
+
     private void Update()
     {
         if (_session == null) return;
@@ -589,6 +617,67 @@ public class BattleScreen : MonoBehaviour
         settingsPanel.SetActive(!settingsPanel.activeSelf);
     }
 
+    /// <summary>右上角血量与金币旁边加一个防御值显示。</summary>
+    private void EnsureBlockHud()
+    {
+        if (_blockPanel != null || playerHpTextTop == null) return;
+
+        Transform parent = playerHpTextTop.transform.parent.parent;
+        if (parent == null) return;
+
+        var panelGo = new GameObject("防御面板", typeof(RectTransform));
+        panelGo.transform.SetParent(parent, false);
+        var panelRt = (RectTransform)panelGo.transform;
+        panelRt.anchorMin = new Vector2(0f, 1f);
+        panelRt.anchorMax = new Vector2(0f, 1f);
+        panelRt.pivot = new Vector2(0f, 1f);
+        panelRt.anchoredPosition = new Vector2(440f, -30f);
+        panelRt.sizeDelta = new Vector2(200f, 60f);
+
+        var iconGo = new GameObject("防御图标", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        iconGo.transform.SetParent(panelGo.transform, false);
+        var iconRt = (RectTransform)iconGo.transform;
+        iconRt.anchorMin = new Vector2(0f, 0.5f);
+        iconRt.anchorMax = new Vector2(0f, 0.5f);
+        iconRt.pivot = new Vector2(0f, 0.5f);
+        iconRt.anchoredPosition = new Vector2(2f, 0f);
+        iconRt.sizeDelta = new Vector2(60f, 60f);
+
+        _blockIcon = iconGo.GetComponent<Image>();
+        _blockIcon.sprite = Resources.Load<Sprite>("UI/防御");
+        _blockIcon.preserveAspect = true;
+        _blockIcon.raycastTarget = false;
+
+        var textGo = new GameObject("防御值", typeof(RectTransform));
+        textGo.transform.SetParent(panelGo.transform, false);
+        var textRt = (RectTransform)textGo.transform;
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = new Vector2(66f, 4f);
+        textRt.offsetMax = new Vector2(-4f, -4f);
+
+        _blockText = textGo.AddComponent<TextMeshProUGUI>();
+        _blockText.font = playerHpTextTop.font;
+        _blockText.fontSize = playerHpTextTop.fontSize;
+        _blockText.color = playerHpTextTop.color;
+        _blockText.alignment = TextAlignmentOptions.MidlineLeft;
+        _blockText.text = "0";
+        _blockText.raycastTarget = false;
+
+        _blockPanel = panelGo;
+    }
+
+    /// <summary>防御图标始终显示，只有防御值大于 0 时在旁边显示数字。</summary>
+    private void UpdateBlockHud()
+    {
+        if (_blockPanel == null) return;
+
+        if (!_blockPanel.activeSelf) _blockPanel.SetActive(true);
+
+        int block = _session != null ? _session.Player.Block : 0;
+        if (_blockText != null) _blockText.text = block > 0 ? block.ToString() : string.Empty;
+    }
+
     private void RefreshAll()
     {
         if (_session == null) return;
@@ -604,6 +693,7 @@ public class BattleScreen : MonoBehaviour
 
         if (energyText != null) energyText.text = _session.Energy + "/" + _session.MaxEnergy;
         if (coinText != null) coinText.text = BattleRunState.Coins.ToString();
+        UpdateBlockHud();
         if (drawCountText != null) drawCountText.text = _session.DrawPile.Count.ToString();
         if (discardCountText != null) discardCountText.text = _session.DiscardPile.Count.ToString();
         if (deckCountText != null) deckCountText.text = (_session.DrawPile.Count + _session.Hand.Count + _session.DiscardPile.Count).ToString();
@@ -617,6 +707,7 @@ public class BattleScreen : MonoBehaviour
         }
 
         UpdateIntent();
+        UpdateIntentStatuses();
         RebuildHand();
         RebuildStatusIcons(playerStatusRoot, player, _playerStatusIcons, null);
         RebuildStatusIcons(enemyStatusRoot, enemy, _enemyStatusIcons, intentIcon);
@@ -651,7 +742,7 @@ public class BattleScreen : MonoBehaviour
                 intentIcon.gameObject.SetActive(true);
                 intentIcon.sprite = content.attackIcon;
             }
-            if (intentText != null) intentText.text = _session.IntentDamage.ToString();
+            if (intentText != null) intentText.text = _session.IncomingDamage.ToString();
         }
         else if (_session.IntentIsBuff)
         {
@@ -660,7 +751,8 @@ public class BattleScreen : MonoBehaviour
                 intentIcon.gameObject.SetActive(true);
                 intentIcon.sprite = content.defendIcon;
             }
-            if (intentText != null) intentText.text = "强化";
+            // 本回合只会获得力量，不会对角色造成伤害
+            if (intentText != null) intentText.text = "强力";
         }
         else
         {
@@ -669,8 +761,59 @@ public class BattleScreen : MonoBehaviour
                 intentIcon.gameObject.SetActive(true);
                 intentIcon.sprite = content.defendIcon;
             }
-            if (intentText != null) intentText.text = "防御";
+            if (intentText != null)
+            {
+                // 防御意图的格挡已经提前架好，这里把剩余格挡一并显示出来
+                int block = _session.Enemy.Block;
+                intentText.text = block > 0 ? "防御" + block : "防御";
+            }
         }
+    }
+
+    /// <summary>
+    /// 在攻击意图下方列出怪物身上的效果（力量/易伤/虚弱/灼烧），
+    /// 说明意图数字为什么和基础伤害不一样（这些效果已经算进数字里了）。
+    /// </summary>
+    private void UpdateIntentStatuses()
+    {
+        if (intentIcon == null) return;
+
+        if (_intentStatusText == null)
+        {
+            var go = new GameObject("意图减益", typeof(RectTransform));
+            go.layer = intentIcon.gameObject.layer;
+            var rect = (RectTransform)go.transform;
+            rect.SetParent(intentIcon.transform, false);
+            rect.anchorMin = new Vector2(0.5f, 0f);
+            rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -4f);
+            rect.sizeDelta = new Vector2(420f, 30f);
+
+            _intentStatusText = go.AddComponent<TextMeshProUGUI>();
+            if (intentText != null && intentText.font != null) _intentStatusText.font = intentText.font;
+            _intentStatusText.fontSize = 24f;
+            _intentStatusText.color = new Color(0.98f, 0.86f, 0.58f);
+            _intentStatusText.alignment = TextAlignmentOptions.Center;
+            _intentStatusText.raycastTarget = false;
+            _intentStatusText.outlineWidth = 0.2f;
+            _intentStatusText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
+        }
+
+        int vulnerable = _session.Enemy.GetStatus(BattleStatus.Vulnerable);
+        int weak = _session.Enemy.GetStatus(BattleStatus.Weak);
+        int burn = _session.Enemy.GetStatus(BattleStatus.Burn);
+        int strength = _session.EnemyStrength;
+
+        int count = 0;
+        string text = string.Empty;
+        if (strength > 0) { text += "强力+" + strength; count++; }
+        if (vulnerable > 0) { text += (count > 0 ? " " : "") + "易伤" + vulnerable; count++; }
+        if (weak > 0) { text += (count > 0 ? " " : "") + "虚弱" + weak; count++; }
+        if (burn > 0) { text += (count > 0 ? " " : "") + "灼烧" + burn; count++; }
+
+        _intentStatusText.text = text;
+        _intentStatusText.gameObject.SetActive(count > 0);
     }
 
     private void RebuildHand()
@@ -1241,6 +1384,7 @@ public class BattleScreen : MonoBehaviour
         return _hpFillSprite;
     }
 
+    /// <summary>战斗胜利后点「返回地图」：本节点通过，地图解锁下一个节点。</summary>
     private void ReturnToMap()
     {
         if (_isFinalVictory)
@@ -1250,6 +1394,27 @@ public class BattleScreen : MonoBehaviour
         }
 
         BattleRunState.ApplyBattleResult(_session != null ? _session.Player.Hp : BattleRunState.Hp);
+        BattleRunState.NodeCleared = true;
+        SaveSystem.ClearPendingBattleSnapshot();
+        SceneManager.LoadScene("MapScreen");
+    }
+
+    /// <summary>
+    /// 设置面板里的「放弃并返回地图」：战斗没有打赢，角色仍停在当前节点。
+    /// 保留本场战斗的进度快照，回到地图后再次进入该节点可以接着打。
+    /// </summary>
+    private void AbandonBattle()
+    {
+        // 战斗已经结束（胜利结算面板已出现）时，按正常返回处理
+        if (_session == null || _session.BattleEnded)
+        {
+            ReturnToMap();
+            return;
+        }
+
+        BattleRunState.Hp = Mathf.Max(1, _session.Player.Hp);
+        SaveSystem.PendingBattleSnapshot = _session.CaptureSnapshot();
+        BattleRunState.NodeCleared = false;
         SceneManager.LoadScene("MapScreen");
     }
 }

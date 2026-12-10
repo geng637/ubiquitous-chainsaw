@@ -15,7 +15,7 @@ public class SaveCardEntry
 [Serializable]
 public class SaveSlotData
 {
-    public int version = 1;
+    public int version = 2;
     public long timestamp;
 
     public int character;
@@ -26,15 +26,92 @@ public class SaveSlotData
     public bool inBattle;
     public int pendingNode;
 
+    /// <summary>存档时所在的场景：在商店/营地存档时读档要回到该场景，而不是只回到地图。</summary>
+    public string sceneName;
+
     public int mapSeed;
     public int currentNodeId = -1;
     public int currentLayer = -1;
     public List<int> visitedNodeIds = new List<int>();
 
+    /// <summary>当前节点是否已通过。未通过时读档回到地图需要先重进该节点一次。</summary>
+    public bool nodeCleared = true;
+
+    /// <summary>最近一次进入的节点 Id，用于还原营地/商店的使用记录归属。</summary>
+    public int nodeVisitId = -1;
+
     public List<SaveCardEntry> deck = new List<SaveCardEntry>();
 
     public bool forgeUsedThisVisit;
     public bool restUsedThisVisit;
+
+    /// <summary>本局商店已使用的销毁次数，读档回到商店时要保持一致。</summary>
+    public int destroyUsedCount;
+
+    /// <summary>战斗中的快照；没有战斗进度时为 null。</summary>
+    public BattleSnapshot battle;
+}
+
+/// <summary>快照中的一张牌：记录卡牌 Id、是否强化与实例 Uid，用于还原三个牌堆。</summary>
+[Serializable]
+public class SavedCardInstance
+{
+    public string id;
+    public bool upgraded;
+    public int uid;
+}
+
+/// <summary>
+/// 一场战斗的完整进度快照：玩家/敌人的血量、格挡、状态、回合数、能量、意图与三个牌堆。
+/// 存档或「放弃并返回地图」时保存，重进该节点时接着打。
+/// </summary>
+[Serializable]
+public class BattleSnapshot
+{
+    public int nodeId = -1;
+    public int nodeType;
+
+    public int playerHp;
+    public int playerMaxHp;
+    public int playerBlock;
+    public int playerVulnerable;
+    public int playerWeak;
+    public int playerBurn;
+
+    public int enemyHp;
+    public int enemyMaxHp;
+    public int enemyBlock;
+    public int enemyVulnerable;
+    public int enemyWeak;
+    public int enemyBurn;
+    public int enemyStrength;
+
+    public int turn;
+    public int energy;
+    public int maxEnergy;
+    public int keys;
+    public int damageBuffTurns;
+    public bool doubleNextAttack;
+    public int damageReduceThisTurn;
+    public int nextTurnEnergyBank;
+    public int damageBuffAmount;
+    public int swapDrawCount;
+    public int uidSeed;
+    public int enemyTurnIndex;
+
+    public int intentDamage;
+    public bool intentIsAttack;
+    public bool intentIsBuff;
+
+    public bool selectionMode;
+    public int selectionRemaining;
+
+    /// <summary>这场战斗开始前的生命值，用于失败后「再来一次」。</summary>
+    public int battleStartHp;
+
+    public List<SavedCardInstance> hand = new List<SavedCardInstance>();
+    public List<SavedCardInstance> drawPile = new List<SavedCardInstance>();
+    public List<SavedCardInstance> discardPile = new List<SavedCardInstance>();
 }
 
 /// <summary>
@@ -47,6 +124,35 @@ public static class SaveSystem
 
     private static readonly List<SaveCardEntry> PendingDeck = new List<SaveCardEntry>();
     private static bool _hasPendingDeck;
+
+    /// <summary>
+    /// 待恢复的战斗快照：放弃战斗回到地图、或读档后回到地图时暂存，
+    /// 再次进入该节点时由 BattleScreen 取走并接着打。
+    /// </summary>
+    public static BattleSnapshot PendingBattleSnapshot;
+
+    public static void ClearPendingBattleSnapshot()
+    {
+        PendingBattleSnapshot = null;
+    }
+
+    /// <summary>
+    /// 取走与当前节点匹配的战斗快照。节点不匹配时丢弃旧快照并返回 null。
+    /// </summary>
+    public static BattleSnapshot TakePendingBattleSnapshot(BattleNodeType nodeType, int nodeId)
+    {
+        BattleSnapshot snapshot = PendingBattleSnapshot;
+        if (snapshot == null) return null;
+
+        if (snapshot.nodeType != (int)nodeType || (nodeId >= 0 && snapshot.nodeId != nodeId))
+        {
+            PendingBattleSnapshot = null;
+            return null;
+        }
+
+        PendingBattleSnapshot = null;
+        return snapshot;
+    }
 
     private static string SaveDirectory
     {
@@ -88,6 +194,14 @@ public static class SaveSystem
 
             if (data.visitedNodeIds == null) data.visitedNodeIds = new List<int>();
             if (data.deck == null) data.deck = new List<SaveCardEntry>();
+
+            // 旧版存档没有节点通过与战斗快照信息，按「已通过、无快照」处理
+            if (data.version < 2)
+            {
+                data.nodeCleared = true;
+                data.nodeVisitId = -1;
+                data.battle = null;
+            }
             return data;
         }
         catch (Exception e)
@@ -117,8 +231,12 @@ public static class SaveSystem
         data.currentNodeId = BattleRunState.CurrentNodeId;
         data.currentLayer = BattleRunState.CurrentLayer;
         data.pendingNode = (int)BattleRunState.PendingNode;
+        data.sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        data.nodeCleared = BattleRunState.NodeCleared;
+        data.nodeVisitId = BattleRunState.NodeVisitId;
         data.forgeUsedThisVisit = BattleRunState.ForgeUsedThisVisit;
         data.restUsedThisVisit = BattleRunState.RestUsedThisVisit;
+        data.destroyUsedCount = BattleRunState.DestroyUsedCount;
         data.visitedNodeIds.AddRange(BattleRunState.VisitedNodeIds);
 
         // 战斗中保存时，BattleRunState.Hp 还是进场前的值，需要取当前战斗血量
@@ -128,6 +246,14 @@ public static class SaveSystem
         {
             data.hp = battle.CurrentPlayerHp;
             BattleRunState.Hp = data.hp;
+
+            // 记下整场战斗的进度（血量、回合、牌堆），读档后重进该节点可以接着打
+            if (battle.Session != null) data.battle = battle.Session.CaptureSnapshot();
+        }
+        else
+        {
+            // 放弃战斗回到地图后暂存的战斗进度也要一起写入
+            data.battle = PendingBattleSnapshot;
         }
 
         if (BattleRunState.Deck.Count > 0)
@@ -184,10 +310,16 @@ public static class SaveSystem
         BattleRunState.CurrentNodeId = data.currentNodeId;
         BattleRunState.CurrentLayer = data.currentLayer;
         BattleRunState.PendingNode = (BattleNodeType)data.pendingNode;
+        BattleRunState.NodeCleared = data.nodeCleared;
+        BattleRunState.NodeVisitId = data.nodeVisitId;
         BattleRunState.ForgeUsedThisVisit = data.forgeUsedThisVisit;
         BattleRunState.RestUsedThisVisit = data.restUsedThisVisit;
+        BattleRunState.DestroyUsedCount = data.destroyUsedCount;
         BattleRunState.VisitedNodeIds.Clear();
         BattleRunState.VisitedNodeIds.AddRange(data.visitedNodeIds);
+
+        // 读档后回到地图；若存档时正在战斗中，重进当前节点时用这份快照接着打
+        PendingBattleSnapshot = data.battle;
 
         BattleRunState.Deck.Clear();
         PendingDeck.Clear();

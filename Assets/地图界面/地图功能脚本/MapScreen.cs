@@ -98,6 +98,11 @@ public class MapScreen : MonoBehaviour
         MapNodeData current = ResolveCurrentNode();
         _currentNode = current;
 
+        // 当前节点还没通过（放弃战斗 / 读档回到地图）：只有它能再次进入，下一个节点保持锁定
+        bool pendingCurrent = current != null
+            && BattleRunState.CurrentNodeId >= 0
+            && !BattleRunState.NodeCleared;
+
         foreach (var pair in _views)
         {
             MapNodeView view = pair.Value;
@@ -109,10 +114,13 @@ public class MapScreen : MonoBehaviour
             view.SetCurrent(false);
             view.SetVisited(visited);
             view.SetUnlocked(false);
+            view.SetReenter(false);
             view.SetCurrent(isCurrent);
+            if (pendingCurrent && isCurrent) view.SetReenter(true);
         }
 
-        if (current != null)
+        // 当前节点尚未通过时不解锁后面的节点
+        if (current != null && !pendingCurrent)
         {
             for (int i = 0; i < _graph.Edges.Count; i++)
             {
@@ -268,7 +276,10 @@ public class MapScreen : MonoBehaviour
         return graphic;
     }
 
-    /// <summary>只高亮角色所在节点前方、尚未走过的连线。</summary>
+    /// <summary>
+    /// 只高亮角色当前可走的那一段连线：
+    /// 正常情况下是「当前节点→下一个节点」，当前节点尚未通过时是「上一个节点→当前节点」。
+    /// </summary>
     private void RefreshGlowEdges()
     {
         if (_glowLineGraphic == null) return;
@@ -276,10 +287,35 @@ public class MapScreen : MonoBehaviour
         var starts = new List<Vector2>();
         var ends = new List<Vector2>();
 
-        MapNodeView fromView;
-        if (_currentNode != null && _views.TryGetValue(_currentNode.Id, out fromView))
+        MapNodeView currentView;
+        if (_currentNode == null || !_views.TryGetValue(_currentNode.Id, out currentView))
         {
-            RectTransform rect = (RectTransform)_glowLineGraphic.transform;
+            _glowLineGraphic.SetSegments(starts, ends);
+            return;
+        }
+
+        RectTransform rect = (RectTransform)_glowLineGraphic.transform;
+        bool pendingCurrent = BattleRunState.CurrentNodeId >= 0 && !BattleRunState.NodeCleared;
+
+        if (pendingCurrent)
+        {
+            // 还没通过当前节点：高亮指向它的那条入边（从已经走过的上一个节点连过来）
+            for (int i = 0; i < _graph.Edges.Count; i++)
+            {
+                MapEdgeData edge = _graph.Edges[i];
+                if (edge.ToId != _currentNode.Id) continue;
+
+                MapNodeView fromView;
+                if (!_views.TryGetValue(edge.FromId, out fromView)) continue;
+                if (!fromView.IsVisited && fromView.Node.Layer != 0) continue;
+
+                starts.Add(rect.InverseTransformPoint(fromView.RectTransform.position));
+                ends.Add(rect.InverseTransformPoint(currentView.RectTransform.position));
+            }
+        }
+        else
+        {
+            // 通过之后：高亮当前节点指向下一个节点的连线
             for (int i = 0; i < _graph.Edges.Count; i++)
             {
                 MapEdgeData edge = _graph.Edges[i];
@@ -289,7 +325,7 @@ public class MapScreen : MonoBehaviour
                 if (!_views.TryGetValue(edge.ToId, out toView)) continue;
                 if (toView.IsVisited) continue;
 
-                starts.Add(rect.InverseTransformPoint(fromView.RectTransform.position));
+                starts.Add(rect.InverseTransformPoint(currentView.RectTransform.position));
                 ends.Add(rect.InverseTransformPoint(toView.RectTransform.position));
             }
         }
@@ -301,12 +337,27 @@ public class MapScreen : MonoBehaviour
     {
         MapNodeView view;
         if (!_views.TryGetValue(node.Id, out view)) return;
-        if (!view.IsUnlocked || view.IsVisited || view.IsCurrent) return;
 
-        int expectedLayer = _currentNode == null ? 0 : _currentNode.Layer + 1;
-        if (node.Layer != expectedLayer) return;
-        if (_currentNode != null && !IsConnected(_currentNode.Id, node.Id)) return;
+        // 当前节点还没通过（放弃战斗 / 读档回到地图）：允许再次进入它，继续之前的进度
+        bool pendingCurrent = BattleRunState.CurrentNodeId >= 0
+            && !BattleRunState.NodeCleared
+            && _currentNode != null
+            && node.Id == _currentNode.Id;
 
+        if (!pendingCurrent)
+        {
+            if (!view.IsUnlocked || view.IsVisited || view.IsCurrent) return;
+
+            int expectedLayer = _currentNode == null ? 0 : _currentNode.Layer + 1;
+            if (node.Layer != expectedLayer) return;
+            if (_currentNode != null && !IsConnected(_currentNode.Id, node.Id)) return;
+        }
+
+        EnterNode(node);
+    }
+
+    private void EnterNode(MapNodeData node)
+    {
         _currentNode = node;
         BattleRunState.CurrentNodeId = node.Id;
         BattleRunState.CurrentLayer = node.Layer;

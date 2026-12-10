@@ -79,7 +79,7 @@ public class AudioSettingsPanel : MonoBehaviour
 
         CreateText(frameGo.transform, "标题", "设置",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(-80f, -40f), new Vector2(600f, 70f), 46f,
+            new Vector2(-60f, -104f), new Vector2(600f, 70f), 46f,
             new Color(1f, 0.90f, 0.62f), TextAlignmentOptions.Center, FontStyles.Bold);
 
         // 关闭按钮
@@ -89,8 +89,8 @@ public class AudioSettingsPanel : MonoBehaviour
         closeRt.anchorMin = new Vector2(0.5f, 0.5f);
         closeRt.anchorMax = new Vector2(0.5f, 0.5f);
         closeRt.pivot = new Vector2(0.5f, 0.5f);
-        closeRt.anchoredPosition = new Vector2(590f, 300f);
-        closeRt.sizeDelta = new Vector2(140f, 66f);
+        closeRt.anchoredPosition = new Vector2(512f, 250f);
+        closeRt.sizeDelta = new Vector2(140f, 62f);
 
         Image closeImage = closeGo.GetComponent<Image>();
         closeImage.color = new Color(0.52f, 0.20f, 0.16f, 1f);
@@ -112,7 +112,7 @@ public class AudioSettingsPanel : MonoBehaviour
         scrollRt.anchorMax = new Vector2(0.5f, 0.5f);
         scrollRt.pivot = new Vector2(0.5f, 0.5f);
         scrollRt.anchoredPosition = new Vector2(0f, -60f);
-        scrollRt.sizeDelta = new Vector2(1240f, 500f);
+        scrollRt.sizeDelta = new Vector2(1160f, 490f);
 
         ScrollRect scroll = scrollGo.GetComponent<ScrollRect>();
         scroll.horizontal = false;
@@ -162,6 +162,10 @@ public class AudioSettingsPanel : MonoBehaviour
         CreateRow(contentRt, "怪物攻击音乐", AudioManager.EnemyAttackVolume, v => AudioManager.EnemyAttackVolume = v);
         CreateRow(contentRt, "受击音乐", AudioManager.HitVolume, v => AudioManager.HitVolume = v);
         CreateRow(contentRt, "按钮音乐", AudioManager.ClickVolume, v => AudioManager.ClickVolume = v);
+
+        // 内容比可视区高，默认要停在最上面，保证第一行“背景音乐”可见
+        Canvas.ForceUpdateCanvases();
+        scroll.verticalNormalizedPosition = 1f;
     }
 
     private void CreateRow(Transform parent, string label, float value, System.Action<float> onChanged)
@@ -175,14 +179,14 @@ public class AudioSettingsPanel : MonoBehaviour
 
         CreateText(rowGo.transform, "名称", label,
             new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-            new Vector2(16f, 0f), new Vector2(330f, 52f), 32f,
+            new Vector2(0f, 0f), new Vector2(280f, 52f), 32f,
             new Color(0.95f, 0.90f, 0.80f), TextAlignmentOptions.Left, FontStyles.Normal);
 
-        Slider slider = CreateSlider(rowGo.transform, new Vector2(380f, 0f), new Vector2(700f, 44f), value);
+        Slider slider = CreateSlider(rowGo.transform, new Vector2(300f, 0f), new Vector2(560f, 44f), value);
 
         TextMeshProUGUI valueText = CreateText(rowGo.transform, "数值", ToPercent(value),
             new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-            new Vector2(1110f, 0f), new Vector2(120f, 52f), 30f,
+            new Vector2(890f, 0f), new Vector2(170f, 52f), 30f,
             new Color(1f, 0.88f, 0.58f), TextAlignmentOptions.Left, FontStyles.Bold);
 
         slider.onValueChanged.AddListener(v =>

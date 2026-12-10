@@ -109,6 +109,12 @@ public class SceneJumpController : MonoBehaviour
             return;
         }
 
+        // 从营地等节点界面点「前进」回到地图，视为已经通过当前节点
+        if (sceneName == "MapScreen" && BattleRunState.HasRun && BattleRunState.CurrentNodeId >= 0)
+        {
+            BattleRunState.NodeCleared = true;
+        }
+
         SceneManager.LoadScene(sceneName);
     }
 

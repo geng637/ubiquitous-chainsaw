@@ -114,6 +114,16 @@ public static class BattleRunState
     public static int MapSeed;
     public static int CurrentNodeId = -1;
     public static int CurrentLayer = -1;
+
+    /// <summary>
+    /// 当前节点是否已经通过。为 false 时角色仍停在该节点上：
+    /// 地图上只有它可再次进入，下一个节点不会解锁，高亮的是「上一个节点→当前节点」的连线。
+    /// </summary>
+    public static bool NodeCleared = true;
+
+    /// <summary>最近一次进入的节点 Id，用来判断营地/商店的使用记录是否属于当前节点。</summary>
+    public static int NodeVisitId = -1;
+
     public static readonly List<int> VisitedNodeIds = new List<int>();
 
     public static void StartRun(BattleCharacter character)
@@ -131,8 +141,11 @@ public static class BattleRunState
         MapSeed = 0;
         CurrentNodeId = -1;
         CurrentLayer = -1;
+        NodeCleared = true;
+        NodeVisitId = -1;
         VisitedNodeIds.Clear();
         PendingNode = BattleNodeType.Normal;
+        SaveSystem.ClearPendingBattleSnapshot();
     }
 
     public static void EnsureRun()
@@ -145,16 +158,38 @@ public static class BattleRunState
     public static void EnsureDeck(Sprite[] cardArts, Sprite[] upgradedArts = null)
     {
         EnsureRun();
-        if (Deck.Count > 0) return;
 
-        var restored = new List<CardDefinition>();
-        if (SaveSystem.TryConsumePendingDeck(Character, cardArts, upgradedArts, restored))
+        if (Deck.Count == 0)
         {
-            Deck.AddRange(restored);
+            var restored = new List<CardDefinition>();
+            if (SaveSystem.TryConsumePendingDeck(Character, cardArts, upgradedArts, restored))
+            {
+                Deck.AddRange(restored);
+                return;
+            }
+
+            Deck.AddRange(CardDatabase.BuildDeck(Character, cardArts));
             return;
         }
 
-        Deck.AddRange(CardDatabase.BuildDeck(Character, cardArts));
+        // 卡组可能是商店用临时图标提前建立的，进入战斗后补成正式卡面
+        FillMissingArts(cardArts);
+    }
+
+    /// <summary>把卡组里缺失的卡面补上，避免商店建立的牌组在战斗里没有图。</summary>
+    private static void FillMissingArts(Sprite[] cardArts)
+    {
+        if (cardArts == null || cardArts.Length == 0) return;
+
+        List<CardDefinition> all = CardDatabase.BuildAllCards(Character, cardArts);
+        for (int i = 0; i < Deck.Count; i++)
+        {
+            CardDefinition card = Deck[i];
+            if (card == null || card.Art != null) continue;
+
+            CardDefinition source = all.Find(c => c != null && c.Id == card.Id);
+            if (source != null) card.Art = source.Art;
+        }
     }
 
     /// <summary>战斗结束后回写生命值。</summary>

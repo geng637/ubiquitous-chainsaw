@@ -41,9 +41,8 @@ public class CampScreen : MonoBehaviour
 
     private void Awake()
     {
-        // 每次进入营地场景，重置本次营地的休息/锻造机会（二者只能选其一）
-        BattleRunState.ForgeUsedThisVisit = false;
-        BattleRunState.RestUsedThisVisit = false;
+        // 休息/锻造的使用记录由 BattleRunState 保留：重进同一个营地不能再用，
+        // 进入新的营地时由 MapBattleBridge 统一重置。
 
         if (restPanel != null) restPanel.SetActive(false);
         if (forgePanel != null) forgePanel.SetActive(false);
@@ -217,6 +216,7 @@ public class CampScreen : MonoBehaviour
 
             var image = cardGo.GetComponent<Image>();
             image.sprite = card.Art;
+            image.color = card.Art != null ? Color.white : new Color(0.3f, 0.3f, 0.3f, 0.9f);
             image.preserveAspect = true;
             image.raycastTarget = true;
 

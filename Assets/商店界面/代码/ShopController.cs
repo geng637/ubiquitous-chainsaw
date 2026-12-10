@@ -35,6 +35,7 @@ public class ShopController : MonoBehaviour
     void Start()
     {
         BattleRunState.EnsureRun();
+        EnsureDeck();
         BuildHud();
         LayoutButtons();
 
@@ -58,6 +59,23 @@ public class ShopController : MonoBehaviour
 
         UpdateButtons();
         RefreshCoins();
+    }
+
+    /// <summary>从地图直接进商店时牌组还没建立，用商店卡牌的图标先补出整副起始卡组。</summary>
+    void EnsureDeck()
+    {
+        if (BattleRunState.Deck.Count > 0) return;
+        if (shopItemList == null) return;
+
+        List<CardDefinition> all = CardDatabase.BuildAllCards(BattleRunState.Character, null);
+        Sprite[] arts = new Sprite[all.Count];
+        for (int i = 0; i < all.Count; i++)
+        {
+            ShopItemData item = shopItemList.Find(s => s != null && s.itemId == all[i].Id);
+            arts[i] = item != null ? item.icon : null;
+        }
+
+        BattleRunState.EnsureDeck(arts);
     }
 
     void RefreshShopItems()
@@ -163,12 +181,24 @@ public class ShopController : MonoBehaviour
         }
 
         BattleRunState.Coins -= _selectedShopItem.price;
-        BattleRunState.Deck.Add(new CardDefinition
+
+        // 用完整卡牌定义入组，只填名字会导致费用为 0、并且打出没有效果
+        CardDefinition bought = CardDatabase.BuildAllCards(BattleRunState.Character, null)
+            .Find(c => c != null && c.Id == _selectedShopItem.itemId);
+        if (bought != null)
         {
-            Id = _selectedShopItem.itemId,
-            DisplayName = _selectedShopItem.itemName,
-            Art = _selectedShopItem.icon
-        });
+            bought.Art = _selectedShopItem.icon;
+            BattleRunState.Deck.Add(bought);
+        }
+        else
+        {
+            BattleRunState.Deck.Add(new CardDefinition
+            {
+                Id = _selectedShopItem.itemId,
+                DisplayName = _selectedShopItem.itemName,
+                Art = _selectedShopItem.icon
+            });
+        }
         string boughtName = _selectedShopItem.itemName;
 
         if (_selectedView != null) _selectedView.MarkSold();
@@ -182,9 +212,22 @@ public class ShopController : MonoBehaviour
 
     void OnDestroySelected()
     {
+        // 还没选卡时先弹出角色当前牌组，保证点击销毁一定能看到卡组
         if (string.IsNullOrEmpty(_selectedDeckCardId))
         {
-            ShowTip("请先在牌组里选择要销毁的卡牌");
+            OpenDeckOverlay();
+
+            if (BattleRunState.DestroyUsedCount >= DestroyPrice.Length)
+            {
+                ShowTip("本局销毁次数已用完，只能查看牌组");
+            }
+            else
+            {
+                int nextCost = DestroyPrice[BattleRunState.DestroyUsedCount];
+                ShowTip(BattleRunState.Coins >= nextCost
+                    ? "点击一张卡牌作为销毁目标（消耗 " + nextCost + " 金币）"
+                    : "金币不足，销毁需要 " + nextCost + " 金币");
+            }
             return;
         }
 
@@ -230,10 +273,9 @@ public class ShopController : MonoBehaviour
         if (confirmBtn != null)
             confirmBtn.interactable = _selectedShopItem != null && !_selectedShopItem.isLocked;
 
-        // 销毁按钮只在选中第五张「查看牌组」且还有销毁次数时才响应
+        // 销毁按钮只要还有销毁次数就可以点，点击后弹出当前牌组挑一张
         if (_destroyBtn != null)
-            _destroyBtn.interactable = _selectedView != null && _selectedView.ItemId == DeckCardId
-                && BattleRunState.DestroyUsedCount < DestroyPrice.Length;
+            _destroyBtn.interactable = BattleRunState.DestroyUsedCount < DestroyPrice.Length;
     }
 
     void RefreshCoins()
@@ -289,7 +331,7 @@ public class ShopController : MonoBehaviour
 
         CreateText(panel.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -24f), new Vector2(900f, 70f), 40f,
+            new Vector2(0f, -100f), new Vector2(900f, 70f), 40f,
             new Color(1f, 0.93f, 0.78f), TextAlignmentOptions.Center, FontStyles.Bold);
 
         // 关闭按钮放在选项框右上角，样式和商店一致
@@ -299,7 +341,7 @@ public class ShopController : MonoBehaviour
         closeRt.anchorMin = new Vector2(1f, 1f);
         closeRt.anchorMax = new Vector2(1f, 1f);
         closeRt.pivot = new Vector2(1f, 1f);
-        closeRt.anchoredPosition = new Vector2(-36f, -30f);
+        closeRt.anchoredPosition = new Vector2(-120f, -100f);
         closeRt.sizeDelta = new Vector2(130f, 60f);
         closeBtn.onClick.AddListener(CloseDeckOverlayAndReset);
 
@@ -311,8 +353,8 @@ public class ShopController : MonoBehaviour
         scrollRt.anchorMin = Vector2.zero;
         scrollRt.anchorMax = Vector2.one;
         scrollRt.pivot = new Vector2(0.5f, 0.5f);
-        scrollRt.offsetMin = new Vector2(70f, 46f);
-        scrollRt.offsetMax = new Vector2(-70f, -128f);
+        scrollRt.offsetMin = new Vector2(80f, 60f);
+        scrollRt.offsetMax = new Vector2(-80f, -190f);
 
         GameObject viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
         viewport.transform.SetParent(scrollGo.transform, false);
@@ -534,6 +576,45 @@ public class ShopController : MonoBehaviour
             rt.anchoredPosition = new Vector2(150f, 120f);
             rt.sizeDelta = new Vector2(240f, 72f);
         }
+
+        // 关闭按钮从右上角移到底部和「销毁」「购买」排成一排
+        Button closeBtn = FindCloseShopButton();
+        if (closeBtn != null)
+        {
+            // 和另外两个按钮挂在同一个父物体上，保证同一行的位置完全对齐
+            closeBtn.transform.SetParent(transform, false);
+
+            RectTransform rt = closeBtn.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0f);
+            rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.anchoredPosition = new Vector2(450f, 120f);
+            rt.sizeDelta = new Vector2(240f, 72f);
+
+            TextMeshProUGUI label = closeBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null) label.fontSize = 32f;
+        }
+    }
+
+    /// <summary>找到场景里绑定 CloseShop 的按钮（离开商店）。</summary>
+    Button FindCloseShopButton()
+    {
+        Transform root = transform.parent;
+        if (root == null) return null;
+
+        Button[] buttons = root.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            Button button = buttons[i];
+            if (button == null) continue;
+
+            int count = button.onClick.GetPersistentEventCount();
+            for (int j = 0; j < count; j++)
+            {
+                if (button.onClick.GetPersistentMethodName(j) == "CloseShop") return button;
+            }
+        }
+        return null;
     }
 
     TextMeshProUGUI CreateText(Transform parent, string name, string content,
@@ -600,6 +681,8 @@ public class ShopController : MonoBehaviour
     // 给关闭按钮 OnClick 拖拽调用，public 无参
     public void CloseShop()
     {
+        // 离开商店回到地图：本节点视为已经通过，地图解锁下一个节点
+        if (BattleRunState.CurrentNodeId >= 0) BattleRunState.NodeCleared = true;
         SceneManager.LoadScene("MapScreen");
     }
 }

@@ -42,8 +42,18 @@ public class MapBattleBridge : MonoBehaviour
     private void HandleNodeEntered(MapNodeData node)
     {
         BattleRunState.EnsureRun();
+
+        // 进入新节点时重置营地/商店的本次使用记录；重进同一节点则保留（不能再回血/强化）
+        if (BattleRunState.NodeVisitId != node.Id)
+        {
+            BattleRunState.NodeVisitId = node.Id;
+            BattleRunState.ForgeUsedThisVisit = false;
+            BattleRunState.RestUsedThisVisit = false;
+        }
+
         BattleRunState.CurrentNodeId = node.Id;
         BattleRunState.CurrentLayer = node.Layer;
+        BattleRunState.NodeCleared = false;
         if (!BattleRunState.VisitedNodeIds.Contains(node.Id))
         {
             BattleRunState.VisitedNodeIds.Add(node.Id);
@@ -75,12 +85,15 @@ public class MapBattleBridge : MonoBehaviour
     {
         BattleRunState.EnsureRun();
 
-        // BOSS 节点是独立的一层，记录为已到达
+        // BOSS 节点是独立的一层，记录为已到达并成为当前节点（未通过时仍可重进）
         if (!BattleRunState.VisitedNodeIds.Contains(MapGenerator.BossNodeId))
         {
             BattleRunState.VisitedNodeIds.Add(MapGenerator.BossNodeId);
         }
+        BattleRunState.NodeVisitId = MapGenerator.BossNodeId;
+        BattleRunState.CurrentNodeId = MapGenerator.BossNodeId;
         BattleRunState.CurrentLayer = MapGenerator.BossLayer;
+        BattleRunState.NodeCleared = false;
 
         EnterBattle(BattleNodeType.Boss);
     }

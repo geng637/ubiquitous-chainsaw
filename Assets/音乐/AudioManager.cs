@@ -36,6 +36,9 @@ public class AudioManager : MonoBehaviour
     private const string PrefHit = "audio.hit";
     private const string PrefClick = "audio.click";
 
+    /// <summary>音量设置一次性修复标记，避免旧版本留下的 0 音量让背景音乐一直没声音。</summary>
+    private const string PrefBgmNormalFix = "audio.fix.bgmNormal";
+
     private const float BgmFadeOut = 0.35f;
     private const float BgmFadeIn = 0.45f;
 
@@ -172,6 +175,17 @@ public class AudioManager : MonoBehaviour
         if (_volumesLoaded) return;
         _volumesLoaded = true;
 
+        // 旧版本测试时可能把背景音乐音量写成 0，导致非战斗场景完全没有音乐，这里做一次性修复
+        if (!PlayerPrefs.HasKey(PrefBgmNormalFix))
+        {
+            if (PlayerPrefs.HasKey(PrefBgmNormal) && PlayerPrefs.GetFloat(PrefBgmNormal) <= 0.001f)
+            {
+                PlayerPrefs.SetFloat(PrefBgmNormal, DefaultBgmNormal);
+                PlayerPrefs.Save();
+            }
+            PlayerPrefs.SetInt(PrefBgmNormalFix, 1);
+        }
+
         _volBgmNormal = PlayerPrefs.GetFloat(PrefBgmNormal, DefaultBgmNormal);
         _volBgmBattle = PlayerPrefs.GetFloat(PrefBgmBattle, DefaultBgmBattle);
         _volAttack = PlayerPrefs.GetFloat(PrefAttack, DefaultAttack);
@@ -228,7 +242,7 @@ public class AudioManager : MonoBehaviour
         _bgmIsBattle = inBattle;
 
         // 同类场景之间切换时保持当前播放，不打断、不重新淡入
-        if (_currentBgmKey == key && _bgmSource.isPlaying) return;
+        if (_currentBgmKey == key && (_bgmSource.isPlaying || _bgmFade != null)) return;
 
         _currentBgmKey = key;
 
@@ -255,6 +269,7 @@ public class AudioManager : MonoBehaviour
         _bgmLevel = 0f;
         _bgmSource.Stop();
         _bgmSource.clip = clip;
+        // 播完自动从头重复，中间不留停顿，保证音乐连贯
         _bgmSource.loop = true;
         _bgmSource.Play();
 

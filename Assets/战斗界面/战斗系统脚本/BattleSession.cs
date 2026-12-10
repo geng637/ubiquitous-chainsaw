@@ -27,6 +27,9 @@ public class BattleSession
     public int Energy { get; private set; }
     public int MaxEnergy { get; private set; }
 
+    /// <summary>这场战斗开始前的生命值，用于失败后「再来一次」。</summary>
+    public int BattleStartHp { get; private set; }
+
     /// <summary>钥鸦的钥匙数量。</summary>
     public int Keys { get; private set; }
 
@@ -51,6 +54,31 @@ public class BattleSession
     public bool IntentIsAttack { get; private set; }
     public bool IntentIsBuff { get; private set; }
 
+    /// <summary>本回合是防御意图：不攻击、不加力量，而是提前架好格挡。</summary>
+    public bool IntentIsDefend
+    {
+        get { return !IntentIsAttack && !IntentIsBuff; }
+    }
+
+    /// <summary>怪物当前累积的力量（“强力”），会加进后续攻击伤害。</summary>
+    public int EnemyStrength
+    {
+        get { return _enemyStrength; }
+    }
+
+    /// <summary>
+    /// 敌人本次攻击真正会造成的伤害（已计入力量成长、虚弱、易伤与本回合减伤），
+    /// 意图图标上的数字直接用它，保证和实际扣血一致。
+    /// </summary>
+    public int IncomingDamage
+    {
+        get
+        {
+            if (!IntentIsAttack) return 0;
+            return CalculateEnemyDamage(IntentDamage + _enemyStrength);
+        }
+    }
+
     public event Action OnChanged;
     public event Action<bool> OnEnded;
     public event Action<string> OnLog;
@@ -66,6 +94,7 @@ public class BattleSession
     {
         Character = character;
         NodeType = nodeType;
+        BattleStartHp = startHp;
         _rng = new System.Random(Environment.TickCount);
 
         Player = new Combatant
@@ -105,6 +134,189 @@ public class BattleSession
 
     private readonly EnemyConfig _enemyConfig;
 
+    /// <summary>供快照还原使用的构造，牌堆与数值由还原流程填入。</summary>
+    private BattleSession(EnemyConfig enemyConfig)
+    {
+        _enemyConfig = enemyConfig;
+        DrawPile = new List<CardInstance>();
+        Hand = new List<CardInstance>();
+        DiscardPile = new List<CardInstance>();
+        _rng = new System.Random(Environment.TickCount);
+    }
+
+    /// <summary>把当前战斗的完整进度打包成可序列化快照。</summary>
+    public BattleSnapshot CaptureSnapshot()
+    {
+        var snapshot = new BattleSnapshot
+        {
+            nodeId = BattleRunState.CurrentNodeId,
+            nodeType = (int)NodeType,
+
+            playerHp = Player.Hp,
+            playerMaxHp = Player.MaxHp,
+            playerBlock = Player.Block,
+            playerVulnerable = Player.GetStatus(BattleStatus.Vulnerable),
+            playerWeak = Player.GetStatus(BattleStatus.Weak),
+            playerBurn = Player.GetStatus(BattleStatus.Burn),
+
+            enemyHp = Enemy.Hp,
+            enemyMaxHp = Enemy.MaxHp,
+            enemyBlock = Enemy.Block,
+            enemyVulnerable = Enemy.GetStatus(BattleStatus.Vulnerable),
+            enemyWeak = Enemy.GetStatus(BattleStatus.Weak),
+            enemyBurn = Enemy.GetStatus(BattleStatus.Burn),
+            enemyStrength = _enemyStrength,
+
+            turn = Turn,
+            energy = Energy,
+            maxEnergy = MaxEnergy,
+            keys = Keys,
+            damageBuffTurns = DamageBuffTurns,
+            doubleNextAttack = DoubleNextAttack,
+            damageReduceThisTurn = DamageReduceThisTurn,
+            nextTurnEnergyBank = _nextTurnEnergyBank,
+            damageBuffAmount = _damageBuffAmount,
+            swapDrawCount = _swapDrawCount,
+            uidSeed = _uidSeed,
+            enemyTurnIndex = _enemyTurnIndex,
+
+            intentDamage = IntentDamage,
+            intentIsAttack = IntentIsAttack,
+            intentIsBuff = IntentIsBuff,
+
+            selectionMode = SelectionMode,
+            selectionRemaining = SelectionRemaining,
+
+            battleStartHp = BattleStartHp
+        };
+
+        SavePile(snapshot.hand, Hand);
+        SavePile(snapshot.drawPile, DrawPile);
+        SavePile(snapshot.discardPile, DiscardPile);
+        return snapshot;
+    }
+
+    private static void SavePile(List<SavedCardInstance> target, List<CardInstance> source)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            CardInstance card = source[i];
+            if (card == null || card.Def == null) continue;
+            target.Add(new SavedCardInstance
+            {
+                id = card.Def.Id,
+                upgraded = card.Def.IsUpgraded,
+                uid = card.Uid
+            });
+        }
+    }
+
+    /// <summary>按快照还原一场战斗，直接回到存档时的回合、血量与牌堆。</summary>
+    public static BattleSession RestoreSnapshot(BattleCharacter character, BattleNodeType nodeType,
+        EnemyConfig enemyConfig, BattleSnapshot snapshot, List<CardDefinition> deck)
+    {
+        var session = new BattleSession(enemyConfig);
+        session.Character = character;
+        session.NodeType = nodeType;
+
+        session.Player = new Combatant
+        {
+            Name = CardDatabase.GetCharacterName(character),
+            MaxHp = snapshot.playerMaxHp > 0 ? snapshot.playerMaxHp : CardDatabase.GetCharacterMaxHp(character),
+            Hp = snapshot.playerHp,
+            Block = snapshot.playerBlock
+        };
+        session.Player.SetStatus(BattleStatus.Vulnerable, snapshot.playerVulnerable);
+        session.Player.SetStatus(BattleStatus.Weak, snapshot.playerWeak);
+        session.Player.SetStatus(BattleStatus.Burn, snapshot.playerBurn);
+
+        session.Enemy = new Combatant
+        {
+            Name = enemyConfig.Name,
+            MaxHp = snapshot.enemyMaxHp > 0 ? snapshot.enemyMaxHp : enemyConfig.MaxHp,
+            Hp = snapshot.enemyHp,
+            Block = snapshot.enemyBlock
+        };
+        session.Enemy.SetStatus(BattleStatus.Vulnerable, snapshot.enemyVulnerable);
+        session.Enemy.SetStatus(BattleStatus.Weak, snapshot.enemyWeak);
+        session.Enemy.SetStatus(BattleStatus.Burn, snapshot.enemyBurn);
+
+        session.Turn = snapshot.turn;
+        session.BattleStartHp = snapshot.battleStartHp > 0 ? snapshot.battleStartHp : snapshot.playerHp;
+        session.Energy = snapshot.energy;
+        session.MaxEnergy = snapshot.maxEnergy;
+        session.Keys = snapshot.keys;
+        session.DamageBuffTurns = snapshot.damageBuffTurns;
+        session.DoubleNextAttack = snapshot.doubleNextAttack;
+        session.DamageReduceThisTurn = snapshot.damageReduceThisTurn;
+        session.SelectionMode = snapshot.selectionMode;
+        session.SelectionRemaining = snapshot.selectionRemaining;
+        session._enemyStrength = snapshot.enemyStrength;
+        session._nextTurnEnergyBank = snapshot.nextTurnEnergyBank;
+        session._damageBuffAmount = snapshot.damageBuffAmount;
+        session._swapDrawCount = snapshot.swapDrawCount;
+        session._enemyTurnIndex = snapshot.enemyTurnIndex;
+        session.IntentDamage = snapshot.intentDamage;
+        session.IntentIsAttack = snapshot.intentIsAttack;
+        session.IntentIsBuff = snapshot.intentIsBuff;
+
+        RestorePile(session.Hand, snapshot.hand, deck);
+        RestorePile(session.DrawPile, snapshot.drawPile, deck);
+        RestorePile(session.DiscardPile, snapshot.discardPile, deck);
+
+        // 保证新生成的卡牌 Uid 不会与快照里的重复
+        int maxUid = snapshot.uidSeed;
+        maxUid = Mathf.Max(maxUid, MaxUid(session.Hand));
+        maxUid = Mathf.Max(maxUid, MaxUid(session.DrawPile));
+        maxUid = Mathf.Max(maxUid, MaxUid(session.DiscardPile));
+        session._uidSeed = maxUid + 1;
+
+        return session;
+    }
+
+    private static int MaxUid(List<CardInstance> pile)
+    {
+        int max = 0;
+        for (int i = 0; i < pile.Count; i++)
+        {
+            if (pile[i] != null && pile[i].Uid > max) max = pile[i].Uid;
+        }
+        return max;
+    }
+
+    private static void RestorePile(List<CardInstance> target, List<SavedCardInstance> source,
+        List<CardDefinition> deck)
+    {
+        if (source == null) return;
+        for (int i = 0; i < source.Count; i++)
+        {
+            SavedCardInstance saved = source[i];
+            if (saved == null || string.IsNullOrEmpty(saved.id)) continue;
+
+            CardDefinition def = FindCard(deck, saved.id, saved.upgraded);
+            if (def == null) continue;
+            target.Add(new CardInstance(saved.uid, def));
+        }
+    }
+
+    /// <summary>在整局卡组里找对应的卡牌定义，优先匹配强化状态。</summary>
+    private static CardDefinition FindCard(List<CardDefinition> deck, string id, bool upgraded)
+    {
+        if (deck == null) return null;
+
+        for (int i = 0; i < deck.Count; i++)
+        {
+            CardDefinition card = deck[i];
+            if (card != null && card.Id == id && card.IsUpgraded == upgraded) return card;
+        }
+        for (int i = 0; i < deck.Count; i++)
+        {
+            CardDefinition card = deck[i];
+            if (card != null && card.Id == id) return card;
+        }
+        return null;
+    }
+
     public bool CanPlay(CardInstance card)
     {
         if (card == null || BattleEnded || SelectionMode) return false;
@@ -119,6 +331,9 @@ public class BattleSession
         Energy -= card.Def.Cost;
         Hand.Remove(card);
         ResolveCard(card);
+
+        // 这张牌可能直接击杀怪物或让角色倒下，但打出的牌仍要正常进入弃牌堆
+        DiscardPile.Add(card);
 
         if (BattleEnded)
         {
@@ -149,7 +364,6 @@ public class BattleSession
             }
         }
 
-        DiscardPile.Add(card);
         CheckEnemyDead();
         RaiseChanged();
     }
@@ -233,9 +447,11 @@ public class BattleSession
         if (e.damage > 0)
         {
             int damage = CalculatePlayerDamage(e.damage);
+            int hpBefore = Enemy.Hp;
             int dealt = Enemy.TakeDamage(damage);
             AudioManager.PlayPlayerAttack();
-            if (dealt > 0) AudioManager.PlayHit();
+            // 被格挡完全吸收、没有掉血时不播放受击音效
+            if (Enemy.Hp < hpBefore) AudioManager.PlayHit();
             Log("对 " + Enemy.Name + " 造成 " + damage + " 伤害（实际 " + dealt + "）。");
         }
 
@@ -361,15 +577,18 @@ public class BattleSession
 
     private void EnemyAct()
     {
+        // 上一回合架起的格挡只保护玩家那一回合，玩家回合结束时清空
         Enemy.Block = 0;
 
-        int damage = IntentDamage + GetEnemyStrength();
-        if (IntentIsAttack)
+        // 只有攻击意图才会造成伤害；“强力”/防御意图不碰玩家血量
+        if (IntentIsAttack && !IntentIsBuff)
         {
-            int final = CalculateEnemyDamage(damage);
+            int final = IncomingDamage;
+            int hpBefore = Player.Hp;
             int dealt = Player.TakeDamage(final);
             AudioManager.PlayEnemyAttack();
-            if (dealt > 0) AudioManager.PlayHit();
+            // 被格挡完全吸收、没有掉血时不播放受击音效
+            if (Player.Hp < hpBefore) AudioManager.PlayHit();
             Log(Enemy.Name + " 攻击，造成 " + final + " 伤害（实际 " + dealt + "）。");
         }
 
@@ -377,13 +596,6 @@ public class BattleSession
         {
             _enemyStrength += _enemyConfig.StrengthGain;
             Log(Enemy.Name + " 获得 " + _enemyConfig.StrengthGain + " 点力量。");
-        }
-
-        if (!IntentIsAttack && _enemyConfig.BlockPerTurn > 0)
-        {
-            int gain = _enemyConfig.BlockPerTurn + 4;
-            Enemy.Block += gain;
-            Log(Enemy.Name + " 获得 " + gain + " 格挡。");
         }
 
         if (Enemy.GetStatus(BattleStatus.Burn) > 0)
@@ -447,11 +659,6 @@ public class BattleSession
 
     private int _enemyStrength;
 
-    private int GetEnemyStrength()
-    {
-        return _enemyStrength;
-    }
-
     private void RollIntent()
     {
         int index = _enemyTurnIndex % 3;
@@ -474,6 +681,19 @@ public class BattleSession
                 IntentDamage = index == 0 ? 9 : (index == 1 ? 12 : 7);
                 break;
         }
+
+        // 防御意图在玩家回合开始前就自动架好格挡，这样玩家本回合攻击时立刻生效
+        if (IntentIsDefend) ApplyDefenseBlock();
+    }
+
+    /// <summary>防御意图：提前获得格挡，供玩家本回合攻击时抵扣。</summary>
+    private void ApplyDefenseBlock()
+    {
+        if (_enemyConfig.BlockPerTurn <= 0) return;
+
+        int gain = _enemyConfig.BlockPerTurn + 4;
+        Enemy.Block += gain;
+        Log(Enemy.Name + " 架起防御，获得 " + gain + " 点格挡。");
     }
 
     private void DrawCards(int count)

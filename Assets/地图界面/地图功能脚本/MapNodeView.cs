@@ -16,6 +16,9 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
     public bool IsVisited { get; private set; }
     public bool IsCurrent { get; private set; }
 
+    /// <summary>当前节点是否允许再次进入（放弃战斗或读档后还没通过该节点）。</summary>
+    public bool CanReenter { get; private set; }
+
     private static readonly Color GlowColor = new Color(1f, 0.82f, 0.25f, 1f);
     private const float DoubleClickWindow = 0.5f;
     private static Sprite _glowSprite;
@@ -66,9 +69,20 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
         RefreshVisual();
     }
 
+    /// <summary>当前节点是否可再次点击进入。</summary>
+    public void SetReenter(bool canReenter)
+    {
+        if (CanReenter == canReenter) return;
+        CanReenter = canReenter;
+        RefreshVisual();
+    }
+
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (!IsUnlocked || IsVisited || IsCurrent) return;
+        // 可点击的情况：已解锁且未走过的下一个节点，或还没通过、允许重进的当前节点
+        bool canClick = (IsUnlocked && !IsVisited && !IsCurrent)
+            || (IsCurrent && CanReenter && !IsVisited);
+        if (!canClick) return;
 
         // 双击才进入；Unity 自带的 clickCount 计时偏短，这里再补一个更宽松的窗口
         bool isDoubleClick = eventData != null && eventData.clickCount >= 2;
@@ -114,7 +128,7 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
 
         if (_glow != null)
         {
-            bool showGlow = IsUnlocked && !IsVisited && !IsCurrent;
+            bool showGlow = (IsUnlocked && !IsVisited && !IsCurrent) || (IsCurrent && CanReenter);
             _glow.gameObject.SetActive(showGlow);
             if (showGlow)
             {

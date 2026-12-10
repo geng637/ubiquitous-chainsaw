@@ -67,6 +67,12 @@ public static class SaveLoadUI
             case "NormalStage":
                 InstallBattleEntry();
                 break;
+            case "ShopScreen":
+                InstallSceneSettingsEntry("商店设置按钮");
+                break;
+            case "Camp":
+                InstallSceneSettingsEntry("营地设置按钮");
+                break;
         }
     }
 
@@ -238,12 +244,18 @@ public static class SaveLoadUI
     // 地图：右上角「设置」，里面再提供存档等选项
     private static void InstallMapEntry()
     {
-        if (GameObject.Find("地图设置按钮") != null) return;
+        InstallSceneSettingsEntry("地图设置按钮");
+    }
+
+    /// <summary>地图、商店、营地共用的右上角「设置」入口，打开后可存档或返回主菜单。</summary>
+    private static void InstallSceneSettingsEntry(string buttonName)
+    {
+        if (GameObject.Find(buttonName) != null) return;
 
         Canvas canvas = FindCanvas();
         if (canvas == null) return;
 
-        Button button = CreateStyledButton(canvas.transform, "地图设置按钮", "设置");
+        Button button = CreateStyledButton(canvas.transform, buttonName, "设置");
         RectTransform rt = (RectTransform)button.transform;
         rt.anchorMin = new Vector2(1f, 1f);
         rt.anchorMax = new Vector2(1f, 1f);
@@ -259,9 +271,9 @@ public static class SaveLoadUI
     {
         Canvas canvas = FindCanvas();
         if (canvas == null) return;
-        if (GameObject.Find("地图设置面板") != null) return;
+        if (GameObject.Find("场景设置面板") != null) return;
 
-        var go = new GameObject("地图设置面板", typeof(RectTransform));
+        var go = new GameObject("场景设置面板", typeof(RectTransform));
         go.transform.SetParent(canvas.transform, false);
         go.AddComponent<MapSettingsPanel>().Open();
     }
@@ -486,7 +498,7 @@ public class SaveLoadPanel : MonoBehaviour
         _panelRect.anchorMax = new Vector2(0.5f, 0.5f);
         _panelRect.pivot = new Vector2(0.5f, 0.5f);
         _panelRect.anchoredPosition = Vector2.zero;
-        _panelRect.sizeDelta = new Vector2(1040f, 720f);
+        _panelRect.sizeDelta = new Vector2(1040f, 780f);
 
         Image panelImage = panelGo.GetComponent<Image>();
         panelImage.color = PanelColor;
@@ -497,13 +509,13 @@ public class SaveLoadPanel : MonoBehaviour
 
         CreateText(panelGo.transform, "Title", _saveMode ? "存档" : "读档",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -40f), new Vector2(600f, 64f), 52f,
+            new Vector2(0f, -38f), new Vector2(600f, 68f), 50f,
             Gold, TextAlignmentOptions.Center, FontStyles.Bold);
 
         CreateText(panelGo.transform, "Subtitle",
             _saveMode ? "把当前冒险记录到下方槽位" : "选择一份记录继续冒险",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -98f), new Vector2(700f, 34f), 24f,
+            new Vector2(0f, -122f), new Vector2(700f, 38f), 24f,
             BodyText, TextAlignmentOptions.Center, FontStyles.Normal);
 
         float[] xs = { -324f, 0f, 324f };
@@ -533,7 +545,7 @@ public class SaveLoadPanel : MonoBehaviour
         rt.anchorMin = new Vector2(0.5f, 0.5f);
         rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(x, 20f);
+        rt.anchoredPosition = new Vector2(x, 0f);
         rt.sizeDelta = new Vector2(300f, 440f);
 
         Image background = slotGo.GetComponent<Image>();
@@ -667,7 +679,16 @@ public class SaveLoadPanel : MonoBehaviour
             return;
         }
 
-        SceneManager.LoadScene(data.inBattle ? "NormalStage" : "MapScreen");
+        SceneManager.LoadScene(ResolveLoadScene(data));
+    }
+
+    /// <summary>
+    /// 读档落点：一律回到地图界面，角色停在存档时的当前节点。
+    /// 该节点还没通过时要重新进入一次，才能解锁并前往下一个节点。
+    /// </summary>
+    private static string ResolveLoadScene(SaveSlotData data)
+    {
+        return "MapScreen";
     }
 
     private void OnDeleteClicked(int slot)
