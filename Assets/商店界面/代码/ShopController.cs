@@ -512,7 +512,7 @@ public class ShopController : MonoBehaviour
         rt.anchorMin = new Vector2(0f, 1f);
         rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(160f, -115f);
+        rt.anchoredPosition = new Vector2(160f, -135f);
         rt.sizeDelta = new Vector2(48f, 48f);
 
         var image = go.GetComponent<Image>();
@@ -544,7 +544,7 @@ public class ShopController : MonoBehaviour
         {
             coinText = CreateText(transform, "CoinText", "",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(192f, -89f), new Vector2(260f, 50f), 32f,
+                new Vector2(192f, -109f), new Vector2(260f, 50f), 32f,
                 new Color(1f, 0.86f, 0.45f), TextAlignmentOptions.Left, FontStyles.Bold);
         }
 
@@ -577,44 +577,7 @@ public class ShopController : MonoBehaviour
             rt.sizeDelta = new Vector2(240f, 72f);
         }
 
-        // 关闭按钮从右上角移到底部和「销毁」「购买」排成一排
-        Button closeBtn = FindCloseShopButton();
-        if (closeBtn != null)
-        {
-            // 和另外两个按钮挂在同一个父物体上，保证同一行的位置完全对齐
-            closeBtn.transform.SetParent(transform, false);
-
-            RectTransform rt = closeBtn.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0f);
-            rt.anchorMax = new Vector2(0.5f, 0f);
-            rt.pivot = new Vector2(0.5f, 0f);
-            rt.anchoredPosition = new Vector2(450f, 120f);
-            rt.sizeDelta = new Vector2(240f, 72f);
-
-            TextMeshProUGUI label = closeBtn.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (label != null) label.fontSize = 32f;
-        }
-    }
-
-    /// <summary>找到场景里绑定 CloseShop 的按钮（离开商店）。</summary>
-    Button FindCloseShopButton()
-    {
-        Transform root = transform.parent;
-        if (root == null) return null;
-
-        Button[] buttons = root.GetComponentsInChildren<Button>(true);
-        for (int i = 0; i < buttons.Length; i++)
-        {
-            Button button = buttons[i];
-            if (button == null) continue;
-
-            int count = button.onClick.GetPersistentEventCount();
-            for (int j = 0; j < count; j++)
-            {
-                if (button.onClick.GetPersistentMethodName(j) == "CloseShop") return button;
-            }
-        }
-        return null;
+        // 关闭按钮保持在场景里的右上角原位置，不再移到底部
     }
 
     TextMeshProUGUI CreateText(Transform parent, string name, string content,

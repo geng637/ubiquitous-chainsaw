@@ -30,6 +30,7 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
     private Sprite _markerSprite;
     private float _pulseTime;
     private float _lastClickTime = -1f;
+    private float _readyTime;
 
     public void Initialize(MapNodeData node, Action<MapNodeData> onClick, Sprite markerSprite)
     {
@@ -37,6 +38,9 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
         _onClick = onClick;
         _markerSprite = markerSprite;
         RectTransform = transform as RectTransform;
+
+        // 刚进入地图的短时间内不响应点击，避免从商店/营地返回时那一下点击穿透到节点上
+        _readyTime = Time.unscaledTime + 0.25f;
 
         _image = GetComponent<Image>();
         _image.preserveAspect = true;
@@ -79,19 +83,18 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
 
     public void OnPointerClick(PointerEventData eventData)
     {
+        if (Time.unscaledTime < _readyTime) return;
+
         // 可点击的情况：已解锁且未走过的下一个节点，或还没通过、允许重进的当前节点
         bool canClick = (IsUnlocked && !IsVisited && !IsCurrent)
             || (IsCurrent && CanReenter && !IsVisited);
         if (!canClick) return;
 
-        // 双击才进入；Unity 自带的 clickCount 计时偏短，这里再补一个更宽松的窗口
-        bool isDoubleClick = eventData != null && eventData.clickCount >= 2;
-        if (!isDoubleClick)
-        {
-            float now = Time.unscaledTime;
-            isDoubleClick = _lastClickTime >= 0f && now - _lastClickTime <= DoubleClickWindow;
-            _lastClickTime = now;
-        }
+        // 只认本节点自己的两次点击。不能直接用 eventData.clickCount，
+        // 否则商店/营地返回按钮上的双击计数会穿透进来，直接进入下一个节点。
+        float now = Time.unscaledTime;
+        bool isDoubleClick = _lastClickTime >= 0f && now - _lastClickTime <= DoubleClickWindow;
+        _lastClickTime = now;
         if (!isDoubleClick) return;
 
         _lastClickTime = -1f;

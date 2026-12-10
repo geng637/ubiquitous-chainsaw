@@ -11,7 +11,7 @@ using UnityEngine.UI;
 /// </summary>
 public class SaveLoadBootstrap : MonoBehaviour
 {
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Init()
     {
         if (FindObjectOfType<SaveLoadBootstrap>() != null) return;
@@ -66,9 +66,6 @@ public static class SaveLoadUI
                 break;
             case "NormalStage":
                 InstallBattleEntry();
-                break;
-            case "ShopScreen":
-                InstallSceneSettingsEntry("商店设置按钮");
                 break;
             case "Camp":
                 InstallSceneSettingsEntry("营地设置按钮");
