@@ -751,8 +751,8 @@ public class BattleScreen : MonoBehaviour
                 intentIcon.gameObject.SetActive(true);
                 intentIcon.sprite = content.defendIcon;
             }
-            // 本回合只会获得力量，不会对角色造成伤害
-            if (intentText != null) intentText.text = "强力";
+            // 本回合只会获得力量，不会对角色造成伤害；只保留图标，不显示“强力”文字
+            if (intentText != null) intentText.text = string.Empty;
         }
         else
         {
@@ -763,9 +763,9 @@ public class BattleScreen : MonoBehaviour
             }
             if (intentText != null)
             {
-                // 防御意图的格挡已经提前架好，这里把剩余格挡一并显示出来
+                // 防御意图只保留图标和格挡数字，不再显示“防御”文字
                 int block = _session.Enemy.Block;
-                intentText.text = block > 0 ? "防御" + block : "防御";
+                intentText.text = block > 0 ? block.ToString() : string.Empty;
             }
         }
     }
@@ -1275,10 +1275,10 @@ public class BattleScreen : MonoBehaviour
                 new Color(0.95f, 0.91f, 0.82f), FontStyles.Normal);
             _clearSummary.lineSpacing = 12f;
 
-            Button quitButton = CreateClearButton("退出游戏按钮", "退出游戏", font,
+            Button menuButton = CreateClearButton("返回主菜单按钮", "返回主菜单", font,
                 new Vector2(150f, -110f), new Vector2(260f, 76f),
                 new Color(0.52f, 0.22f, 0.18f, 1f));
-            quitButton.onClick.AddListener(QuitGame);
+            menuButton.onClick.AddListener(ReturnToMainMenu);
         }
 
         string character = CardDatabase.GetCharacterName(BattleRunState.Character);
@@ -1363,15 +1363,6 @@ public class BattleScreen : MonoBehaviour
 
         SetCenteredRect((RectTransform)go.transform, position, size);
         return button;
-    }
-
-    private void QuitGame()
-    {
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#else
-        Application.Quit();
-#endif
     }
 
     private static Sprite GetHpFillSprite()
