@@ -332,7 +332,9 @@ public static class SaveSystem
         _hasPendingDeck = PendingDeck.Count > 0;
 
         Debug.Log("[SaveSystem] 已读取存档位 " + slot + "，角色 " + BattleRunState.Character
-                  + "，待还原卡牌 " + PendingDeck.Count + " 张");
+                  + "，待还原卡牌 " + PendingDeck.Count + " 张"
+                  + "，本局商店已销毁 " + BattleRunState.DestroyUsedCount + " 次"
+                  + "（存档版本 " + data.version + "）");
         return data;
     }
 

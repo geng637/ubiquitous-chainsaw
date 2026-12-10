@@ -28,6 +28,7 @@ public class ShopController : MonoBehaviour
 
     private Button _destroyBtn;
     private GameObject _deckOverlay;
+    private TextMeshProUGUI _destroyLeftText;
 
     private readonly Dictionary<ShopItemData, ShopItemView> _views = new Dictionary<ShopItemData, ShopItemView>();
     private TMP_FontAsset _font;
@@ -59,6 +60,7 @@ public class ShopController : MonoBehaviour
 
         UpdateButtons();
         RefreshCoins();
+        RefreshDestroyLeft();
     }
 
     /// <summary>从地图直接进商店时牌组还没建立，用商店卡牌的图标先补出整副起始卡组。</summary>
@@ -254,6 +256,7 @@ public class ShopController : MonoBehaviour
             BattleRunState.Coins -= cost;
             BattleRunState.DestroyUsedCount++;
             RefreshCoins();
+            RefreshDestroyLeft();
 
             int left = DestroyPrice.Length - BattleRunState.DestroyUsedCount;
             ShowTip("已销毁：" + cardName + "（-" + cost + " 金币，剩余 " + left + " 次）");
@@ -281,6 +284,18 @@ public class ShopController : MonoBehaviour
     void RefreshCoins()
     {
         if (coinText != null) coinText.text = "金币 " + BattleRunState.Coins;
+    }
+
+    /// <summary>HUD 上明确提示本局还剩几次销毁机会（读档后按恢复值显示）。</summary>
+    void RefreshDestroyLeft()
+    {
+        int left = DestroyPrice.Length - BattleRunState.DestroyUsedCount;
+        if (left < 0) left = 0;
+        if (_destroyLeftText == null) return;
+        _destroyLeftText.text = "剩余销毁次数：" + left + " 次";
+        _destroyLeftText.color = left > 0
+            ? new Color(1f, 0.72f, 0.55f)
+            : new Color(0.65f, 0.65f, 0.65f);
     }
 
     void ShowTip(string message)
@@ -329,7 +344,8 @@ public class ShopController : MonoBehaviour
         }
         panelImage.color = Color.white;
 
-        CreateText(panel.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）",
+        int destroyLeft = Mathf.Max(0, DestroyPrice.Length - BattleRunState.DestroyUsedCount);
+        CreateText(panel.transform, "DeckTitle", "当前牌组（" + BattleRunState.Deck.Count + " 张）　剩余销毁 " + destroyLeft + " 次",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
             new Vector2(0f, -100f), new Vector2(900f, 70f), 40f,
             new Color(1f, 0.93f, 0.78f), TextAlignmentOptions.Center, FontStyles.Bold);
@@ -549,6 +565,15 @@ public class ShopController : MonoBehaviour
         }
 
         if (_coinIcon == null) _coinIcon = CreateCoinIcon(transform);
+
+        // 剩余销毁次数提示：放在金币下方，随销毁实时刷新
+        if (_destroyLeftText == null)
+        {
+            _destroyLeftText = CreateText(transform, "DestroyLeftText", "",
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(160f, -150f), new Vector2(340f, 44f), 28f,
+                new Color(1f, 0.72f, 0.55f), TextAlignmentOptions.Left, FontStyles.Bold);
+        }
 
         if (tipText == null)
         {

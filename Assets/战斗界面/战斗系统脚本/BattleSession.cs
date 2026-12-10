@@ -33,6 +33,12 @@ public class BattleSession
     /// <summary>钥鸦的钥匙数量。</summary>
     public int Keys { get; private set; }
 
+    /// <summary>
+    /// 玩家打出带伤害卡牌的次数。战斗动画据此识别“玩家发起攻击”，
+    /// 不再依赖敌人 HP 是否下降，因此攻击被完全格挡（敌人不掉血）时攻击动画依然会触发。
+    /// </summary>
+    public int PlayerAttackCount { get; private set; }
+
     /// <summary>铜锈：剩余伤害提升回合数。</summary>
     public int DamageBuffTurns { get; private set; }
 
@@ -446,6 +452,9 @@ public class BattleSession
 
         if (e.damage > 0)
         {
+            // 玩家确实发动了一次攻击，无论伤害是否被格挡，都记作一次攻击动作，
+            // 供战斗动画触发角色攻击动画（与攻击音效保持一致）。
+            PlayerAttackCount++;
             int damage = CalculatePlayerDamage(e.damage);
             int hpBefore = Enemy.Hp;
             int dealt = Enemy.TakeDamage(damage);

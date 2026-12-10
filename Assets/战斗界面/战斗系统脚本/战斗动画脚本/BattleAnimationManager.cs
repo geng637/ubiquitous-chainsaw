@@ -5,9 +5,10 @@ using System.Reflection;
 
 /// <summary>
 /// 战斗动画协调器（自动版）
-/// 自动检测BattleSession的回合与HP变化来触发角色/怪物动画，不需要修改现有战斗代码
+/// 自动检测BattleSession的状态变化来触发角色/怪物动画，不需要修改现有战斗代码
 /// - 敌方攻击：靠「回合推进 + 敌人意图为攻击」判定，即使伤害被格挡为0也会播放
-/// - 玩家攻击：靠「敌人HP下降」判定
+/// - 玩家攻击：靠「玩家出牌攻击次数」判定，只要打出攻击牌就播放角色攻击动画，
+///   即使伤害被敌人格挡为0；敌人是否掉血只决定受击动画与打击反馈是否播放
 /// </summary>
 public class BattleAnimationManager : MonoBehaviour
 {
@@ -39,6 +40,7 @@ public class BattleAnimationManager : MonoBehaviour
     private int _lastEnemyHp = int.MinValue;
     private int _lastTurn = -1;
     private bool _lastIntentWasAttack;
+    private int _lastPlayerAttackCount = -1;
 
     private BattleScreen _battleScreen;
     private FieldInfo _sessionField;
@@ -79,6 +81,7 @@ public class BattleAnimationManager : MonoBehaviour
 
         int playerHp = session.Player.Hp;
         int enemyHp = session.Enemy.Hp;
+        int playerAttackCount = session.PlayerAttackCount;
 
         // 首次采样
         if (_lastPlayerHp == int.MinValue)
@@ -87,6 +90,7 @@ public class BattleAnimationManager : MonoBehaviour
             _lastEnemyHp = enemyHp;
             _lastTurn = session.Turn;
             _lastIntentWasAttack = session.IntentIsAttack;
+            _lastPlayerAttackCount = playerAttackCount;
             return;
         }
 
@@ -98,7 +102,10 @@ public class BattleAnimationManager : MonoBehaviour
         bool enemyActedAsAttack = _lastIntentWasAttack &&
             (turnChanged || (session.BattleEnded && !session.Victory && playerDamaged));
 
-        bool playerAttackEvent = enemyDamaged && !enemyActedAsAttack;
+        // 玩家攻击：以「出牌攻击次数」为准，只要打出攻击牌就算一次攻击动作，
+        // 不再依赖敌人是否掉血。完全被格挡时 targetHurt 为 false，
+        // 攻击动画照常播放，但敌人不受伤、不做打击反馈。
+        bool playerAttackEvent = playerAttackCount > _lastPlayerAttackCount && !enemyActedAsAttack;
         bool enemyAttackEvent = enemyActedAsAttack;
 
         // 更新采样（无论是否正在播放动画都要更新，避免漏帧）
@@ -106,9 +113,10 @@ public class BattleAnimationManager : MonoBehaviour
         _lastEnemyHp = enemyHp;
         _lastTurn = session.Turn;
         _lastIntentWasAttack = session.IntentIsAttack;
+        _lastPlayerAttackCount = playerAttackCount;
 
         if (playerAttackEvent)
-            _queue.Enqueue(new QueuedAnim { enemyAttack = false, targetHurt = true });
+            _queue.Enqueue(new QueuedAnim { enemyAttack = false, targetHurt = enemyDamaged });
 
         if (enemyAttackEvent)
             _queue.Enqueue(new QueuedAnim { enemyAttack = true, targetHurt = playerDamaged });
@@ -147,7 +155,7 @@ public class BattleAnimationManager : MonoBehaviour
             QueuedAnim ev = _queue.Dequeue();
 
             if (!ev.enemyAttack)
-                yield return StartCoroutine(PlayPlayerAttackSequence());
+                yield return StartCoroutine(PlayPlayerAttackSequence(ev.targetHurt));
             else
                 yield return StartCoroutine(PlayEnemyAttackSequence(ev.targetHurt));
 
@@ -159,9 +167,10 @@ public class BattleAnimationManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 玩家攻击 → 敌人受伤
+    /// 玩家攻击 → （命中时）敌人受伤。
+    /// 攻击动画总会播放；被完全格挡时 targetHurt 为 false，跳过打击反馈与敌人受伤。
     /// </summary>
-    private IEnumerator PlayPlayerAttackSequence()
+    private IEnumerator PlayPlayerAttackSequence(bool targetHurt)
     {
         if (characterAnimator != null)
             characterAnimator.PlayAttack();
@@ -169,15 +178,17 @@ public class BattleAnimationManager : MonoBehaviour
         // 等打击帧
         yield return new WaitForSeconds(hitFrameDelay);
 
-        // 打击反馈
-        if (hitFeedback != null)
-            hitFeedback.PlayHitFeedback();
-
-        // 敌人受伤
-        if (monsterAnimator != null)
+        // 只有真正打掉血才播放打击反馈与敌人受伤动画
+        if (targetHurt)
         {
-            yield return new WaitForSeconds(hurtDelay);
-            monsterAnimator.PlayHurt();
+            if (hitFeedback != null)
+                hitFeedback.PlayHitFeedback();
+
+            if (monsterAnimator != null)
+            {
+                yield return new WaitForSeconds(hurtDelay);
+                monsterAnimator.PlayHurt();
+            }
         }
 
         // 等攻击动画结束

@@ -18,6 +18,13 @@ public static class AnimationSetup
     [MenuItem("Tools/Battle/Setup Animations for NormalStage")]
     public static void SetupAnimations()
     {
+        // Play 模式（或正在切换）下禁止修改/保存场景，否则 MarkSceneDirty 会抛 InvalidOperationException
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning("[AnimationSetup] 播放模式下无法修改场景，已跳过自动设置。退出播放模式后可重新执行。");
+            return;
+        }
+
         // 确保文件夹存在
         if (!Directory.Exists(AnimFolder))
             Directory.CreateDirectory(AnimFolder);
@@ -416,6 +423,10 @@ public static class AnimationSetupAuto
         // 延迟一帧执行，确保场景已加载
         EditorApplication.delayCall += () =>
         {
+            // 播放模式下不做任何编辑器场景修改（MarkSceneDirty/SaveScene 在 Play 模式非法）
+            // 退出播放后由下一次脚本刷新或手动菜单再执行
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+
             // 只跑一次，避免每次重编译都重设
             if (EditorPrefs.GetBool(RunKey, false)) return;
 
