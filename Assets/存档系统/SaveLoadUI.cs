@@ -165,6 +165,22 @@ public static class SaveLoadUI
         return _cachedFont;
     }
 
+    /// <summary>
+    /// 查找场景中的对象（含非激活）。从选人界面返回时开始界面会先在 Awake 里被关掉，
+    /// GameObject.Find 找不到失活对象，必须用这个方法才能把「读档」入口注入进去。
+    /// </summary>
+    internal static GameObject FindSceneObject(string name)
+    {
+        GameObject[] all = Resources.FindObjectsOfTypeAll<GameObject>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            GameObject go = all[i];
+            if (go == null || go.name != name || !go.scene.IsValid()) continue;
+            return go;
+        }
+        return null;
+    }
+
     // 主菜单：复制「开始」按钮的样式，插入一个「读档」
     private static void InstallMainMenuEntry()
     {
@@ -172,14 +188,14 @@ public static class SaveLoadUI
 
         // 场景里可能残留一个没有绑定事件的读档按钮（例如在 Play 中保存过场景），
         // 这种情况下也要重新绑定，否则点击永远没有反应
-        GameObject existing = GameObject.Find("存档读档_读档按钮");
+        GameObject existing = FindSceneObject("存档读档_读档按钮");
         if (existing != null)
         {
             BindLoadButton(existing);
             return;
         }
 
-        GameObject menuObject = GameObject.Find("文字菜单");
+        GameObject menuObject = FindSceneObject("文字菜单");
         if (menuObject == null)
         {
             Debug.LogWarning("[SaveLoadUI] 主菜单找不到「文字菜单」，无法加入读档入口。");
@@ -341,7 +357,7 @@ public static class SaveLoadUI
     /// <summary>主菜单的「设置」按钮打开音量设置面板。</summary>
     private static void BindMainMenuSettings()
     {
-        GameObject menuObject = GameObject.Find("文字菜单");
+        GameObject menuObject = FindSceneObject("文字菜单");
         if (menuObject == null) return;
 
         Transform settings = menuObject.transform.Find("设置");
@@ -821,7 +837,7 @@ public class MapSettingsPanel : MonoBehaviour
         PlaceButton(saveButton, 70f, 280f, 66f);
         saveButton.onClick.AddListener(OpenSavePanel);
 
-        Button mainMenuButton = SaveLoadUI.CreateStyledButton(panelGo.transform, "MainMenuButton", "返回主菜单");
+        Button mainMenuButton = SaveLoadUI.CreateStyledButton(panelGo.transform, "MainMenuButton", "返回");
         PlaceButton(mainMenuButton, -20f, 280f, 66f);
         mainMenuButton.onClick.AddListener(BackToMainMenu);
 
@@ -838,6 +854,8 @@ public class MapSettingsPanel : MonoBehaviour
 
     private void BackToMainMenu()
     {
+        // 打上一次性标记：跳回 SampleScene 后直接进入「选择模式」界面，而不是主界面。
+        SceneJumpController.OpenModeSelectOnNextSceneLoad = true;
         SceneManager.LoadScene("SampleScene");
     }
 

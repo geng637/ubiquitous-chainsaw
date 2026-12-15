@@ -40,7 +40,8 @@ public class LoginScreen : MonoBehaviour
     /// <summary>把主菜单原来会退出程序的「退出」按钮改为返回登录界面。</summary>
     public static void BindLogoutButton()
     {
-        GameObject menu = GameObject.Find("文字菜单");
+        // 从选人界面返回时开始界面是失活的，GameObject.Find 找不到，用能包含失活对象的查找
+        GameObject menu = SaveLoadUI.FindSceneObject("文字菜单");
         if (menu == null) return;
 
         Button[] buttons = menu.GetComponentsInChildren<Button>(true);
