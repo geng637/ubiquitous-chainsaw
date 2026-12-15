@@ -20,6 +20,13 @@ public class SceneJumpController : MonoBehaviour
     [Min(0f)]
     [SerializeField] private float jumpDelay = 0f;
 
+    [Header("跳转后打开模式选择")]
+    [Tooltip("勾选后：跳转到目标场景后，把「选择模式」界面直接打开（用于选人界面返回键）。只在本次跳转生效。")]
+    [SerializeField] private bool openModeSelectAfterJump = false;
+
+    /// <summary>一次性标记：目标场景加载后由 ModeSelectController 消费，直接进入模式选择界面。</summary>
+    public static bool OpenModeSelectOnNextSceneLoad;
+
     private bool _isJumping;
     private long _enabledAtTicks;
 
@@ -86,6 +93,10 @@ public class SceneJumpController : MonoBehaviour
         }
 
         _isJumping = true;
+
+        // 选人界面「返回」等按钮：跳转后直接进入「选择模式」界面，而不是主界面。
+        if (openModeSelectAfterJump)
+            OpenModeSelectOnNextSceneLoad = true;
 
         if (delay > 0f)
             StartCoroutine(JumpAfterDelay(sceneName, delay));

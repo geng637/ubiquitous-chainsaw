@@ -3952,6 +3952,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   targetSceneName: SampleScene
   jumpDelay: 0
+  openModeSelectAfterJump: 1
 --- !u!1 &2018954857
 GameObject:
   m_ObjectHideFlags: 0

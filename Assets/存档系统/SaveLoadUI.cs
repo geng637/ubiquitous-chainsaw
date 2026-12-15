@@ -60,6 +60,7 @@ public static class SaveLoadUI
         {
             case "SampleScene":
                 InstallMainMenuEntry();
+                LoginScreen.BindLogoutButton();
                 break;
             case "MapScreen":
                 InstallMapEntry();
