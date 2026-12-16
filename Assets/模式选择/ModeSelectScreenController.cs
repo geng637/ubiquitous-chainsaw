@@ -1,0 +1,42 @@
+using UnityEngine;
+
+/// <summary>
+/// 独立「选择模式」场景的流程控制：
+/// 闯关 / 无限 → 选人界面；排行榜 → 榜单场景；返回 → 开始界面。
+/// 由 Tools &gt; 轮回牌局 &gt; 生成独立选择模式场景 生成并绑定引用。
+/// </summary>
+public class ModeSelectScreenController : MonoBehaviour
+{
+    public const string SceneName = "ModeSelectScreen";
+    public const string StartSceneName = "SampleScene";
+    public const string CharacterSelectSceneName = "CharacterSelect";
+    public const string LeaderboardSceneName = "LeaderboardScreen";
+
+    private void Update()
+    {
+        // Esc 快速返回开始界面
+        if (Input.GetKeyDown(KeyCode.Escape)) CloseModeSelect();
+    }
+
+    public void SelectCasual() { SelectMode("闯关"); }
+
+    public void SelectRanked() { SelectMode("无限"); }
+
+    /// <summary>右上角排行榜入口：进入独立的排行榜场景。</summary>
+    public void OpenLeaderboard()
+    {
+        SceneJumpController.JumpToScene(LeaderboardSceneName);
+    }
+
+    /// <summary>左上角返回：回到开始界面（主菜单）。</summary>
+    public void CloseModeSelect()
+    {
+        SceneJumpController.JumpToScene(StartSceneName);
+    }
+
+    private void SelectMode(string mode)
+    {
+        Debug.Log("[ModeSelect] 选择模式：" + mode);
+        SceneJumpController.JumpToScene(CharacterSelectSceneName);
+    }
+}

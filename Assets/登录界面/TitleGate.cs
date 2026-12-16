@@ -1,17 +1,19 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
 /// 登录成功后的标题停留页：用主菜单标题图铺满屏幕并停在这里，
-/// 玩家连续双击两次后才销毁本页，露出下面的主菜单（开始界面）。
+/// 玩家双击屏幕任意空白处后销毁本页，露出下面的主界面（开始界面）。
 /// </summary>
 public class TitleGate : MonoBehaviour
 {
-    private const float DoubleClickWindow = 0.4f;
-    private const int RequiredDoubleClicks = 2;
+    /// <summary>两次点击的间隔上限；窗口稍宽，避免“双击没反应”。</summary>
+    private const float DoubleClickWindow = 0.6f;
 
     private float _lastClick = -1f;
-    private int _doubleClicks;
+    private CanvasGroup _hintGroup;
+    private float _hintTime;
 
     /// <summary>创建标题停留页；已存在时忽略。</summary>
     public static void Show()
@@ -52,24 +54,69 @@ public class TitleGate : MonoBehaviour
         {
             image.color = new Color(0.05f, 0.05f, 0.07f);
         }
+        // 拦住下方开始界面的点击，双击只在本页生效
         image.raycastTarget = true;
 
-        var button = bgGo.AddComponent<Button>();
-        button.transition = Selectable.Transition.None;
-        button.onClick.AddListener(HandleClick);
+        CreateHint();
     }
 
-    private void HandleClick()
+    /// <summary>屏幕下方居中的半透明提示，带明暗呼吸效果。</summary>
+    private void CreateHint()
+    {
+        var hintGo = new GameObject("Hint", typeof(RectTransform));
+        hintGo.transform.SetParent(transform, false);
+        var rect = (RectTransform)hintGo.transform;
+        rect.anchorMin = new Vector2(0.5f, 0f);
+        rect.anchorMax = new Vector2(0.5f, 0f);
+        rect.pivot = new Vector2(0.5f, 0f);
+        rect.anchoredPosition = new Vector2(0f, 64f);
+        rect.sizeDelta = new Vector2(1000f, 70f);
+
+        var text = hintGo.AddComponent<TextMeshProUGUI>();
+        TMP_FontAsset font = Resources.Load<TMP_FontAsset>("Fonts & Materials/SourceHanSansSC-Regular (1) SDF");
+        if (font == null) font = TMP_Settings.defaultFontAsset;
+        if (font != null) text.font = font;
+        text.text = "双击空白处进入";
+        text.fontSize = 34f;
+        text.color = Color.white;
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+
+        _hintGroup = hintGo.AddComponent<CanvasGroup>();
+        _hintGroup.alpha = 0.55f;
+        _hintGroup.blocksRaycasts = false;
+        _hintGroup.interactable = false;
+    }
+
+    private void Update()
+    {
+        // 直接轮询输入，不依赖 UI 事件系统，避免偶尔丢失点击
+        bool pressed = false;
+        if (Input.touchCount > 0)
+        {
+            if (Input.GetTouch(0).phase == TouchPhase.Began) pressed = true;
+        }
+        else if (Input.GetMouseButtonDown(0))
+        {
+            pressed = true;
+        }
+
+        if (pressed) RegisterClick();
+
+        if (_hintGroup != null)
+        {
+            _hintTime += Time.unscaledDeltaTime;
+            _hintGroup.alpha = 0.40f + Mathf.Abs(Mathf.Sin(_hintTime * 2f)) * 0.38f;
+        }
+    }
+
+    private void RegisterClick()
     {
         float now = Time.unscaledTime;
         if (_lastClick >= 0f && now - _lastClick <= DoubleClickWindow)
         {
             _lastClick = -1f;
-            _doubleClicks++;
-            if (_doubleClicks >= RequiredDoubleClicks)
-            {
-                Destroy(gameObject);
-            }
+            Destroy(gameObject);
             return;
         }
         _lastClick = now;

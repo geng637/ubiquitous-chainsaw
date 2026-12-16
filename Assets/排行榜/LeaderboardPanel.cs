@@ -68,20 +68,6 @@ namespace UbiquitousChainsaw
             SelectRankedTab();
         }
 
-        private void Update()
-        {
-            // L 键与界面控制器保持状态同步，避免小入口显示状态错乱
-            if (Input.GetKeyDown(KeyCode.L))
-            {
-                ModeSelectController ctrl = FindFirstObjectByType<ModeSelectController>();
-                if (ctrl != null)
-                {
-                    if (panelRoot != null && panelRoot.activeSelf) ctrl.CloseLeaderboard();
-                    else ctrl.OpenLeaderboard();
-                }
-            }
-        }
-
         /// <summary>只保留排位榜，隐藏娱乐榜标签。</summary>
         private void ApplySingleTab()
         {

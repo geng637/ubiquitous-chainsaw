@@ -854,9 +854,8 @@ public class MapSettingsPanel : MonoBehaviour
 
     private void BackToMainMenu()
     {
-        // 打上一次性标记：跳回 SampleScene 后直接进入「选择模式」界面，而不是主界面。
-        SceneJumpController.OpenModeSelectOnNextSceneLoad = true;
-        SceneManager.LoadScene("SampleScene");
+        // 返回主菜单的下一层：独立的「选择模式」场景
+        SceneManager.LoadScene(ModeSelectScreenController.SceneName);
     }
 
     private static void PlaceButton(Button button, float y, float width, float height)

@@ -3950,9 +3950,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ed04bf2be2124fe4c80d7c4c40505d2f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  targetSceneName: SampleScene
+  targetSceneName: ModeSelectScreen
   jumpDelay: 0
-  openModeSelectAfterJump: 1
+  openModeSelectAfterJump: 0
 --- !u!1 &2018954857
 GameObject:
   m_ObjectHideFlags: 0

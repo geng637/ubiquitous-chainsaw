@@ -93,6 +93,12 @@ public class LoginScreen : MonoBehaviour
     private bool _registerMode;
     private AccountStore _store;
 
+    private RectTransform _panelRt;
+    private Vector2 _panelBasePos;
+    private RectTransform _bgRt;
+    private Vector2 _bgBasePos;
+    private Coroutine _shake;
+
     private readonly Color _gold = new Color(0.92f, 0.74f, 0.42f);
     private readonly Color _ink = new Color(0.16f, 0.13f, 0.10f);
     private readonly Color _parchment = new Color(0.91f, 0.85f, 0.74f);
@@ -149,6 +155,8 @@ public class LoginScreen : MonoBehaviour
 
         var bg = bgGo.GetComponent<Image>();
         bg.raycastTarget = true;
+        _bgRt = bgRt;
+        _bgBasePos = bgRt.anchoredPosition;
 
         Texture2D tex = Resources.Load<Texture2D>("LoginBackground");
         if (tex != null)
@@ -170,6 +178,8 @@ public class LoginScreen : MonoBehaviour
         panelGo.transform.SetParent(canvasGo.transform, false);
         var panelRt = (RectTransform)panelGo.transform;
         Place(panelRt, new Vector2(0f, -105f), new Vector2(700f, 480f));
+        _panelRt = panelRt;
+        _panelBasePos = panelRt.anchoredPosition;
 
         var panel = panelGo.GetComponent<Image>();
         panel.color = new Color(0.04f, 0.05f, 0.08f, 0.62f);
@@ -178,28 +188,28 @@ public class LoginScreen : MonoBehaviour
         Place(_title.rectTransform, new Vector2(0f, 185f), new Vector2(620f, 56f));
 
         _accountInput = CreateInput(panelGo.transform, "AccountInput", "请输入账号", false);
-        Place((RectTransform)_accountInput.transform, new Vector2(0f, 100f), new Vector2(440f, 64f));
+        Place((RectTransform)_accountInput.transform, new Vector2(0f, 56f), new Vector2(440f, 64f));
 
         _passwordInput = CreateInput(panelGo.transform, "PasswordInput", "请输入密码", true);
-        Place((RectTransform)_passwordInput.transform, new Vector2(0f, 20f), new Vector2(440f, 64f));
+        Place((RectTransform)_passwordInput.transform, new Vector2(0f, -24f), new Vector2(440f, 64f));
 
         _confirmInput = CreateInput(panelGo.transform, "ConfirmInput", "请再次输入密码", true);
         _confirmRoot = _confirmInput.gameObject;
-        Place((RectTransform)_confirmInput.transform, new Vector2(0f, -60f), new Vector2(440f, 64f));
+        Place((RectTransform)_confirmInput.transform, new Vector2(0f, -84f), new Vector2(440f, 64f));
         _confirmRoot.SetActive(false);
 
         _message = CreateText(panelGo.transform, "Message", "首次使用请先注册", 22f,
             new Color(0.78f, 0.75f, 0.68f), TextAlignmentOptions.Center);
-        Place(_message.rectTransform, new Vector2(0f, -125f), new Vector2(620f, 34f));
+        Place(_message.rectTransform, new Vector2(0f, -141f), new Vector2(620f, 34f));
 
         Button primary = CreateButton(panelGo.transform, "PrimaryButton", "登录",
-            new Vector2(-110f, -195f), new Vector2(200f, 56f),
+            new Vector2(-110f, -211f), new Vector2(200f, 56f),
             new Color(0.78f, 0.56f, 0.25f), _ink);
         primary.onClick.AddListener(OnPrimary);
         _primaryLabel = primary.GetComponentInChildren<TextMeshProUGUI>(true);
 
         Button secondary = CreateButton(panelGo.transform, "SecondaryButton", "注册",
-            new Vector2(110f, -195f), new Vector2(200f, 56f),
+            new Vector2(110f, -211f), new Vector2(200f, 56f),
             new Color(0.28f, 0.21f, 0.15f), new Color(0.93f, 0.86f, 0.74f));
         secondary.onClick.AddListener(OnSecondary);
         _secondaryLabel = secondary.GetComponentInChildren<TextMeshProUGUI>(true);
@@ -384,6 +394,10 @@ public class LoginScreen : MonoBehaviour
             return;
         }
 
+        // 记住当前账号，供排行榜等界面显示「我的排名」
+        PlayerPrefs.SetString(UbiquitousChainsaw.LeaderboardScreen.LastAccountKey, user);
+        PlayerPrefs.Save();
+
         ShowSuccess("登录成功");
         TitleGate.Show();
         StartCoroutine(FadeOut());
@@ -420,6 +434,37 @@ public class LoginScreen : MonoBehaviour
     {
         _message.text = text;
         _message.color = new Color(0.95f, 0.50f, 0.42f);
+        ShakePanel();
+    }
+
+    /// <summary>登录/注册校验失败时让面板左右震动一下，给玩家明确反馈。</summary>
+    private void ShakePanel()
+    {
+        if (_panelRt == null) return;
+        if (_shake != null) StopCoroutine(_shake);
+        _shake = StartCoroutine(ShakeRoutine());
+    }
+
+    private IEnumerator ShakeRoutine()
+    {
+        const float duration = 0.36f;
+        const float amplitude = 12f;
+        // 背景框幅度更小，只做轻微跟动
+        const float bgAmplitude = 4f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float damp = 1f - progress;
+            float wave = Mathf.Sin(progress * Mathf.PI * 8f) * damp;
+            _panelRt.anchoredPosition = _panelBasePos + new Vector2(wave * amplitude, 0f);
+            if (_bgRt != null) _bgRt.anchoredPosition = _bgBasePos + new Vector2(wave * bgAmplitude, 0f);
+            yield return null;
+        }
+        _panelRt.anchoredPosition = _panelBasePos;
+        if (_bgRt != null) _bgRt.anchoredPosition = _bgBasePos;
+        _shake = null;
     }
 
     private void ShowSuccess(string text)
