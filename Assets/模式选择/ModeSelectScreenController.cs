@@ -56,6 +56,25 @@ public class ModeSelectScreenController : MonoBehaviour
         Debug.Log("[ModeSelect] 选择模式：" + mode);
         // 记录本局玩法：选「无限」时击败 BOSS 后不结束，而是重置地图继续下一轮。
         BattleRunState.IsEndless = mode == "无限";
+
+        // 选「无限」时先检测当前账号有没有未完成的自动存档：
+        // 有则弹续玩面板（继续→读档进地图 / 重开→删档后进选人），并中止本次选人流程，
+        // 否则直接走进 CharacterSelect → StartRun 会把存档删掉，无法续玩。
+        if (mode == "无限")
+        {
+            bool prompted = EndlessResumePrompt.TryShow(
+                () =>
+                {
+                    SaveSystem.LoadAutoSave();
+                    SceneJumpController.JumpToScene("MapScreen");
+                },
+                () =>
+                {
+                    SceneJumpController.JumpToScene(CharacterSelectSceneName);
+                });
+            if (prompted) return;
+        }
+
         SceneJumpController.JumpToScene(CharacterSelectSceneName);
     }
 }

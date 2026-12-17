@@ -116,6 +116,8 @@ public class TitleGate : MonoBehaviour
         if (_lastClick >= 0f && now - _lastClick <= DoubleClickWindow)
         {
             _lastClick = -1f;
+            // 进入主菜单：若当前账号有未完成的无限模式自动存档，提示是否继续
+            SaveLoadUI.NotifyMainMenuShown();
             Destroy(gameObject);
             return;
         }

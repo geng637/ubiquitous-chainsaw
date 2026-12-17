@@ -47,12 +47,30 @@ public class SaveLoadBootstrap : MonoBehaviour
         yield return null;
         SaveLoadUI.InstallEntry(sceneName);
     }
+
+    /// <summary>
+    /// 在下一帧执行指定动作。用于等标题页等过渡 UI 销毁后再创建面板，
+    /// 避免面板挂到即将销毁的 Canvas 下随之消失。
+    /// </summary>
+    public static void RunNextFrame(System.Action action)
+    {
+        SaveLoadBootstrap inst = FindObjectOfType<SaveLoadBootstrap>();
+        if (inst == null) { action?.Invoke(); return; }
+        inst.StartCoroutine(DoNextFrame(action));
+    }
+
+    private static IEnumerator DoNextFrame(System.Action action)
+    {
+        yield return null;
+        action?.Invoke();
+    }
 }
 
 /// <summary>存读档入口与运行时 UI 工具的集合。</summary>
 public static class SaveLoadUI
 {
     private static SaveLoadPanel _panel;
+    private static bool _endlessResumePrompted;
 
     public static void InstallEntry(string sceneName)
     {
@@ -72,6 +90,18 @@ public static class SaveLoadUI
                 InstallSceneSettingsEntry("营地设置按钮");
                 break;
         }
+    }
+
+    /// <summary>
+    /// 登录完成、主菜单首次显示时调用：检测当前账号是否有可续玩的无限模式自动存档，
+    /// 有则弹出「继续冒险 / 重新开始」提示。同一会话只提示一次。
+    /// </summary>
+    public static void NotifyMainMenuShown()
+    {
+        if (_endlessResumePrompted) return;
+        _endlessResumePrompted = true;
+        // 延迟一帧：等标题页销毁、主菜单 Canvas 露出后再创建续玩面板
+        SaveLoadBootstrap.RunNextFrame(() => EndlessResumePrompt.TryShow(null, null));
     }
 
     public static void ShowSave()
@@ -854,6 +884,11 @@ public class MapSettingsPanel : MonoBehaviour
 
     private void BackToMainMenu()
     {
+        // 无限模式返回前自动存档，下次启动可接着玩
+        if (BattleRunState.IsEndless && BattleRunState.HasRun)
+        {
+            SaveSystem.AutoSave();
+        }
         // 返回主菜单的下一层：独立的「选择模式」场景
         SceneManager.LoadScene(ModeSelectScreenController.SceneName);
     }
@@ -866,5 +901,138 @@ public class MapSettingsPanel : MonoBehaviour
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = new Vector2(0f, y);
         rt.sizeDelta = new Vector2(width, height);
+    }
+}
+
+/// <summary>主菜单续玩提示的入口：检测当前账号的无限模式自动存档。</summary>
+public static class EndlessResumePrompt
+{
+    /// <summary>
+    /// 检测当前账号是否有可续玩的无限模式自动存档，有则弹出「继续冒险 / 重新开始」面板。
+    /// 两个回调分别在点击「继续冒险 / 重新开始」、且面板销毁之后触发；传 null 走默认行为
+    /// （继续→读档进地图，重开→删档后留在当前场景）。
+    /// 返回 true 表示已弹出面板，调用方应中止自己的后续流程（如进选人 / StartRun 删档）。
+    /// </summary>
+    public static bool TryShow(System.Action onContinue, System.Action onRestart)
+    {
+        // 直接以磁盘存档为准，不依赖 BattleRunState.HasRun：
+        // 从游戏返回菜单后 HasRun 仍为 true，但仍应允许从磁盘续玩或重开新局。
+        SaveSlotData data = SaveSystem.PeekAutoSave();
+        if (data == null || !data.isEndless) return false;
+
+        Canvas canvas = SaveLoadUI.FindCanvas();
+        if (canvas == null)
+        {
+            Debug.LogError("[EndlessResumePrompt] 找不到 Canvas，无法显示续玩提示。");
+            return false;
+        }
+
+        var go = new GameObject("EndlessResumePanel", typeof(RectTransform));
+        go.transform.SetParent(canvas.transform, false);
+        go.AddComponent<EndlessResumePanel>().Open(data, onContinue, onRestart);
+        return true;
+    }
+}
+
+/// <summary>主菜单上的「继续上次无限模式」提示面板：继续则读档进地图，重新开始则删除存档。</summary>
+public class EndlessResumePanel : MonoBehaviour
+{
+    private System.Action _onContinue;
+    private System.Action _onRestart;
+
+    public void Open(SaveSlotData data, System.Action onContinue, System.Action onRestart)
+    {
+        _onContinue = onContinue;
+        _onRestart = onRestart;
+
+        RectTransform rt = transform as RectTransform;
+        if (rt != null)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        Image overlay = gameObject.AddComponent<Image>();
+        overlay.color = new Color(0f, 0f, 0f, 0.78f);
+        overlay.raycastTarget = true;
+        transform.SetAsLastSibling();
+
+        var panelGo = new GameObject("Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        panelGo.transform.SetParent(transform, false);
+        RectTransform panelRt = (RectTransform)panelGo.transform;
+        panelRt.anchorMin = new Vector2(0.5f, 0.5f);
+        panelRt.anchorMax = new Vector2(0.5f, 0.5f);
+        panelRt.pivot = new Vector2(0.5f, 0.5f);
+        panelRt.anchoredPosition = Vector2.zero;
+        panelRt.sizeDelta = new Vector2(600f, 620f);
+
+        Image panelImage = panelGo.GetComponent<Image>();
+        panelImage.color = new Color(0.16f, 0.11f, 0.07f, 0.98f);
+        panelImage.raycastTarget = true;
+        Outline outline = panelGo.AddComponent<Outline>();
+        outline.effectColor = new Color(0.80f, 0.64f, 0.34f, 0.9f);
+        outline.effectDistance = new Vector2(3f, -3f);
+
+        Color gold = new Color(0.92f, 0.78f, 0.46f);
+        Color body = new Color(0.95f, 0.90f, 0.80f);
+
+        SaveLoadUI.CreateLabel(panelGo.transform, "Title", "继续上次冒险",
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0f, -44f), new Vector2(520f, 60f), 42f, gold,
+            TextAlignmentOptions.Center, FontStyles.Bold);
+
+        string character = CardDatabase.GetCharacterName((BattleCharacter)data.character);
+        string info = "角色  " + character + "\n" +
+                      "轮次  第 " + (data.loopCount > 0 ? data.loopCount : 1) + " 轮\n" +
+                      "积分  " + data.score + " 分\n" +
+                      "生命  " + Mathf.Clamp(data.hp, 0, data.maxHp) + " / " + data.maxHp + "\n" +
+                      "进度  " + SaveSystem.DescribeLayer(data) + "\n" +
+                      "存档  " + SaveSystem.FormatTime(data.timestamp);
+
+        TextMeshProUGUI infoText = SaveLoadUI.CreateLabel(panelGo.transform, "Info", info,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0f, -120f), new Vector2(520f, 240f), 28f, body,
+            TextAlignmentOptions.Center, FontStyles.Normal);
+        infoText.lineSpacing = 12f;
+
+        Button continueBtn = SaveLoadUI.CreateStyledButton(panelGo.transform, "ContinueBtn", "继续冒险");
+        PlaceButton(continueBtn, -135f, 260f, 66f);
+        continueBtn.onClick.AddListener(OnContinue);
+
+        Button restartBtn = SaveLoadUI.CreateStyledButton(panelGo.transform, "RestartBtn", "重新开始");
+        PlaceButton(restartBtn, -225f, 260f, 66f);
+        restartBtn.onClick.AddListener(OnRestart);
+    }
+
+    private static void PlaceButton(Button button, float y, float width, float height)
+    {
+        RectTransform rt = (RectTransform)button.transform;
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, y);
+        rt.sizeDelta = new Vector2(width, height);
+    }
+
+    private void OnContinue()
+    {
+        System.Action cb = _onContinue;
+        Destroy(gameObject);
+        if (cb != null) { cb(); return; }
+        // 默认行为（主菜单 / 重启路径）：读档并进入地图
+        SaveSystem.LoadAutoSave();
+        UnityEngine.SceneManagement.SceneManager.LoadScene("MapScreen");
+    }
+
+    private void OnRestart()
+    {
+        SaveSystem.DeleteAutoSave();
+        System.Action cb = _onRestart;
+        Destroy(gameObject);
+        // 默认行为（主菜单 / 重启路径）：删档后留在当前场景；
+        // 调用方若需继续进选人，在回调里自行跳转
+        cb?.Invoke();
     }
 }
