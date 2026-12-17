@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UbiquitousChainsaw;
 
 /// <summary>
 /// 战斗界面控制器：把 BattleSession 的状态画到 UI 上，并接收玩家操作。
@@ -71,6 +72,7 @@ public class BattleScreen : MonoBehaviour
 
     private BattleSession _session;
     private bool _isFinalVictory;
+    private bool _isEndlessLoop;
     private GameObject _rewardOverlay;
     private readonly List<CardDefinition> _rewardPicked = new List<CardDefinition>();
     private readonly List<Image> _rewardCardImages = new List<Image>();
@@ -83,6 +85,7 @@ public class BattleScreen : MonoBehaviour
     private TMP_Text _blockText;
     private TMP_Text _intentStatusText;
     private TextMeshProUGUI _clearSummary;
+    private TextMeshProUGUI _endlessSummary;
     private readonly List<string> _logLines = new List<string>();
     private readonly List<GameObject> _handViews = new List<GameObject>();
     private readonly List<GameObject> _pileViews = new List<GameObject>();
@@ -968,10 +971,22 @@ public class BattleScreen : MonoBehaviour
         // 胜利保留剩余生命
         BattleRunState.ApplyBattleResult(_session.Player.Hp);
 
-        // 最终 BOSS 胜利：在现有结果面板上换成通关结算
+        // 无限模式：按节点类型累计排位积分并同步排行榜（普通 +10 / 精英 +20 / BOSS +30）
+        int scoreGain = BattleRunState.IsEndless ? AddEndlessScore() : 0;
+
+        // 最终 BOSS 胜利
         if (BattleRunState.PendingNode == BattleNodeType.Boss)
         {
-            ShowFinalVictoryPanel();
+            if (BattleRunState.IsEndless)
+            {
+                // 无限模式：不结束本局，弹「本轮通过」面板，玩家可继续下一轮或主动返回
+                ShowEndlessLoopPanel();
+            }
+            else
+            {
+                // 闯关模式：在现有结果面板上换成通关结算
+                ShowFinalVictoryPanel();
+            }
             RefreshAll();
             return;
         }
@@ -981,7 +996,7 @@ public class BattleScreen : MonoBehaviour
             resultPanel.SetActive(true);
             if (resultTitle != null)
             {
-                resultTitle.text = "战斗胜利";
+                resultTitle.text = scoreGain > 0 ? ("战斗胜利  +" + scoreGain + " 积分") : "战斗胜利";
                 resultTitle.color = new Color(0.95f, 0.82f, 0.35f);
             }
         }
@@ -990,6 +1005,30 @@ public class BattleScreen : MonoBehaviour
         ShowCardReward();
 
         RefreshAll();
+    }
+
+    /// <summary>无限模式下按当前节点类型加分，并把累计积分同步到排行榜（账号保留历史最高分）。</summary>
+    private int AddEndlessScore()
+    {
+        int gain;
+        switch (BattleRunState.PendingNode)
+        {
+            case BattleNodeType.Elite: gain = 20; break;
+            case BattleNodeType.Boss:  gain = 30; break;
+            default:                    gain = 10; break; // 普通怪
+        }
+
+        BattleRunState.Score += gain;
+        SubmitScoreToLeaderboard();
+        return gain;
+    }
+
+    /// <summary>把当前累计积分写入排行榜，按登录账号保留历史最高分。</summary>
+    private void SubmitScoreToLeaderboard()
+    {
+        string account = PlayerPrefs.GetString(LeaderboardScreen.LastAccountKey, string.Empty);
+        if (string.IsNullOrEmpty(account)) return;
+        LeaderboardStore.Submit(account, BattleRunState.Score);
     }
 
     /// <summary>战斗失败弹窗：选项框背景，提供「再来一次」和「返回主界面」。</summary>
@@ -1290,6 +1329,59 @@ public class BattleScreen : MonoBehaviour
         }
     }
 
+    /// <summary>无限模式击败 BOSS：复用结果面板，改成「本轮通过」，可继续下一轮或返回主菜单。</summary>
+    private void ShowEndlessLoopPanel()
+    {
+        _isEndlessLoop = true;
+        if (resultPanel == null) return;
+
+        resultPanel.SetActive(true);
+
+        TMP_FontAsset font = resultTitle != null ? resultTitle.font : null;
+
+        if (resultTitle != null)
+        {
+            resultTitle.text = "第 " + BattleRunState.LoopCount + " 轮通过";
+            resultTitle.color = new Color(1f, 0.88f, 0.55f);
+            SetCenteredRect(resultTitle.rectTransform, new Vector2(0f, 170f), new Vector2(900f, 100f));
+        }
+
+        if (resultReturnButton != null)
+        {
+            SetCenteredRect((RectTransform)resultReturnButton.transform,
+                new Vector2(-150f, -110f), new Vector2(260f, 76f));
+            TextMeshProUGUI label = resultReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null) label.text = "继续下一轮";
+        }
+
+        if (_endlessSummary == null)
+        {
+            CreateClearText("无限副标题", "轮回未止，继续前行", font,
+                new Vector2(0f, 100f), new Vector2(900f, 40f), 28f,
+                new Color(0.92f, 0.86f, 0.74f), FontStyles.Normal);
+
+            _endlessSummary = CreateClearText("无限摘要", "", font,
+                new Vector2(0f, 10f), new Vector2(720f, 160f), 26f,
+                new Color(0.95f, 0.91f, 0.82f), FontStyles.Normal);
+            _endlessSummary.lineSpacing = 12f;
+
+            Button menuButton = CreateClearButton("返回主菜单按钮", "返回主菜单", font,
+                new Vector2(150f, -110f), new Vector2(260f, 76f),
+                new Color(0.52f, 0.22f, 0.18f, 1f));
+            menuButton.onClick.AddListener(ReturnToMainMenu);
+        }
+
+        string character = CardDatabase.GetCharacterName(BattleRunState.Character);
+        if (_endlessSummary != null)
+        {
+            _endlessSummary.text = "角色　" + character + "\n" +
+                                   "当前轮数　第 " + BattleRunState.LoopCount + " 轮\n" +
+                                   "排位积分　" + BattleRunState.Score + " 分\n" +
+                                   "剩余生命　" + BattleRunState.Hp + " / " + BattleRunState.MaxHp + "\n" +
+                                   "金币　" + BattleRunState.Coins + "　　牌组　" + BattleRunState.Deck.Count + " 张";
+        }
+    }
+
     private static void SetCenteredRect(RectTransform rt, Vector2 position, Vector2 size)
     {
         if (rt == null) return;
@@ -1378,6 +1470,12 @@ public class BattleScreen : MonoBehaviour
     /// <summary>战斗胜利后点「返回地图」：本节点通过，地图解锁下一个节点。</summary>
     private void ReturnToMap()
     {
+        if (_isEndlessLoop)
+        {
+            ContinueToNextLoop();
+            return;
+        }
+
         if (_isFinalVictory)
         {
             SceneManager.LoadScene("CharacterSelect");
@@ -1387,6 +1485,13 @@ public class BattleScreen : MonoBehaviour
         BattleRunState.ApplyBattleResult(_session != null ? _session.Player.Hp : BattleRunState.Hp);
         BattleRunState.NodeCleared = true;
         SaveSystem.ClearPendingBattleSnapshot();
+        SceneManager.LoadScene("MapScreen");
+    }
+
+    /// <summary>无限模式「继续下一轮」：保留角色/血量/金币/卡组，仅重置地图进度，生成新地图。</summary>
+    private void ContinueToNextLoop()
+    {
+        BattleRunState.ResetForEndlessLoop();
         SceneManager.LoadScene("MapScreen");
     }
 

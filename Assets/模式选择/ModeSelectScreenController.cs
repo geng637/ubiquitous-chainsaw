@@ -37,6 +37,8 @@ public class ModeSelectScreenController : MonoBehaviour
     private void SelectMode(string mode)
     {
         Debug.Log("[ModeSelect] 选择模式：" + mode);
+        // 记录本局玩法：选「无限」时击败 BOSS 后不结束，而是重置地图继续下一轮。
+        BattleRunState.IsEndless = mode == "无限";
         SceneJumpController.JumpToScene(CharacterSelectSceneName);
     }
 }

@@ -95,6 +95,16 @@ public class BattleContent : MonoBehaviour
 public static class BattleRunState
 {
     public static bool HasRun;
+
+    /// <summary>本局是否为无限模式：击败 BOSS 后不结束，而是重置地图继续下一轮，直到玩家主动返回。</summary>
+    public static bool IsEndless;
+
+    /// <summary>当前是第几轮地图（首轮为 1），仅无限模式下每击败一次 BOSS 进入下一轮时 +1。</summary>
+    public static int LoopCount = 1;
+
+    /// <summary>本局累计排位积分（仅无限模式）：普通怪 +10、精英 +20、BOSS +30，跨循环保留。</summary>
+    public static int Score;
+
     public static BattleCharacter Character = BattleCharacter.YaYa;
     public static int MaxHp = 72;
     public static int Hp = 72;
@@ -129,6 +139,8 @@ public static class BattleRunState
     public static void StartRun(BattleCharacter character)
     {
         HasRun = true;
+        LoopCount = 1;
+        Score = 0;
         Character = character;
         MaxHp = CardDatabase.GetCharacterMaxHp(character);
         Hp = MaxHp;
@@ -197,5 +209,25 @@ public static class BattleRunState
     {
         if (!HasRun) return;
         Hp = Mathf.Clamp(remainingHp, 0, MaxHp);
+    }
+
+    /// <summary>
+    /// 无限模式击败 BOSS 后调用：保留角色 / 生命 / 金币 / 牌组，仅重置地图进度，
+    /// 让 MapScreen 用新随机种子生成下一张地图，实现关卡循环。
+    /// </summary>
+    public static void ResetForEndlessLoop()
+    {
+        LoopCount++;
+        MapSeed = 0;                 // 置 0 后 MapScreen 会用随机种子生成新地图
+        CurrentNodeId = -1;
+        CurrentLayer = -1;
+        NodeCleared = true;
+        NodeVisitId = -1;
+        VisitedNodeIds.Clear();
+        PendingNode = BattleNodeType.Normal;
+        ForgeUsedThisVisit = false;
+        RestUsedThisVisit = false;
+        DestroyUsedCount = 0;
+        SaveSystem.ClearPendingBattleSnapshot();
     }
 }
