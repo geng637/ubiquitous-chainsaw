@@ -15,7 +15,7 @@ public class SaveCardEntry
 [Serializable]
 public class SaveSlotData
 {
-    public int version = 2;
+    public int version = 3;
     public long timestamp;
 
     public int character;
@@ -47,6 +47,15 @@ public class SaveSlotData
 
     /// <summary>本局商店已使用的销毁次数，读档回到商店时要保持一致。</summary>
     public int destroyUsedCount;
+
+    /// <summary>本局是否为无限模式：自动存档续玩的判定依据。</summary>
+    public bool isEndless;
+
+    /// <summary>无限模式当前是第几轮地图（首轮为 1）。</summary>
+    public int loopCount = 1;
+
+    /// <summary>无限模式累计排位积分（普通 +10 / 精英 +20 / BOSS +30，跨循环保留）。</summary>
+    public int score;
 
     /// <summary>战斗中的快照；没有战斗进度时为 null。</summary>
     public BattleSnapshot battle;
@@ -221,6 +230,33 @@ public static class SaveSystem
             return false;
         }
 
+        SaveSlotData data = BuildSaveData();
+        if (data == null)
+        {
+            Debug.LogWarning("[SaveSystem] 组装存档数据失败，无法存档。");
+            return false;
+        }
+
+        try
+        {
+            if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
+            string json = JsonUtility.ToJson(data, true);
+            File.WriteAllText(FilePath(slot), json);
+            Debug.Log("[SaveSystem] 已保存到 " + FilePath(slot));
+            return true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[SaveSystem] 写入存档位 " + slot + " 失败：" + e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>把当前运行时状态组装成一份存档数据（不写盘），供手动槽位与自动存档共用。</summary>
+    private static SaveSlotData BuildSaveData()
+    {
+        if (!BattleRunState.HasRun) return null;
+
         var data = new SaveSlotData();
         data.timestamp = DateTime.UtcNow.Ticks;
         data.character = (int)BattleRunState.Character;
@@ -237,6 +273,9 @@ public static class SaveSystem
         data.forgeUsedThisVisit = BattleRunState.ForgeUsedThisVisit;
         data.restUsedThisVisit = BattleRunState.RestUsedThisVisit;
         data.destroyUsedCount = BattleRunState.DestroyUsedCount;
+        data.isEndless = BattleRunState.IsEndless;
+        data.loopCount = BattleRunState.LoopCount;
+        data.score = BattleRunState.Score;
         data.visitedNodeIds.AddRange(BattleRunState.VisitedNodeIds);
 
         // 战斗中保存时，BattleRunState.Hp 还是进场前的值，需要取当前战斗血量
@@ -278,19 +317,7 @@ public static class SaveSystem
             }
         }
 
-        try
-        {
-            if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
-            string json = JsonUtility.ToJson(data, true);
-            File.WriteAllText(FilePath(slot), json);
-            Debug.Log("[SaveSystem] 已保存到 " + FilePath(slot));
-            return true;
-        }
-        catch (Exception e)
-        {
-            Debug.LogError("[SaveSystem] 写入存档位 " + slot + " 失败：" + e.Message);
-            return false;
-        }
+        return data;
     }
 
     /// <summary>读取槽位并把状态写回 BattleRunState，返回存档数据（失败为 null）。</summary>
@@ -299,6 +326,18 @@ public static class SaveSystem
         SaveSlotData data = Read(slot);
         if (data == null) return null;
 
+        RestoreFromData(data);
+
+        Debug.Log("[SaveSystem] 已读取存档位 " + slot + "，角色 " + BattleRunState.Character
+                  + "，待还原卡牌 " + PendingDeck.Count + " 张"
+                  + "，本局商店已销毁 " + BattleRunState.DestroyUsedCount + " 次"
+                  + "（存档版本 " + data.version + "）");
+        return data;
+    }
+
+    /// <summary>把一份存档数据写回 BattleRunState，供槽位读档与自动存档续玩共用。</summary>
+    private static void RestoreFromData(SaveSlotData data)
+    {
         BattleRunState.HasRun = true;
         BattleRunState.Character = (BattleCharacter)data.character;
         BattleRunState.MaxHp = data.maxHp > 0
@@ -315,6 +354,9 @@ public static class SaveSystem
         BattleRunState.ForgeUsedThisVisit = data.forgeUsedThisVisit;
         BattleRunState.RestUsedThisVisit = data.restUsedThisVisit;
         BattleRunState.DestroyUsedCount = data.destroyUsedCount;
+        BattleRunState.IsEndless = data.isEndless;
+        BattleRunState.LoopCount = data.loopCount > 0 ? data.loopCount : 1;
+        BattleRunState.Score = data.score;
         BattleRunState.VisitedNodeIds.Clear();
         BattleRunState.VisitedNodeIds.AddRange(data.visitedNodeIds);
 
@@ -330,12 +372,6 @@ public static class SaveSystem
             PendingDeck.Add(new SaveCardEntry { id = entry.id, upgraded = entry.upgraded });
         }
         _hasPendingDeck = PendingDeck.Count > 0;
-
-        Debug.Log("[SaveSystem] 已读取存档位 " + slot + "，角色 " + BattleRunState.Character
-                  + "，待还原卡牌 " + PendingDeck.Count + " 张"
-                  + "，本局商店已销毁 " + BattleRunState.DestroyUsedCount + " 次"
-                  + "（存档版本 " + data.version + "）");
-        return data;
     }
 
     /// <summary>放弃读档留下的待还原卡组（开始新的一局时调用）。</summary>
@@ -420,5 +456,132 @@ public static class SaveSystem
     {
         if (data == null) return "—";
         return data.currentLayer < 0 ? "尚未出发" : ("第 " + (data.currentLayer + 1) + " 层");
+    }
+
+    // ===== 无限模式自动存档（按账号隔离，不占用手动槽位）=====
+
+    // 与 UbiquitousChainsaw.LeaderboardScreen.LastAccountKey 保持一致；
+    // 这里直接写字面量，避免存档层反向依赖排行榜所在的命名空间。
+    private const string AccountPrefKey = "LastAccount";
+
+    private static string CurrentAccount
+    {
+        get
+        {
+            string account = PlayerPrefs.GetString(AccountPrefKey, string.Empty);
+            return string.IsNullOrEmpty(account) ? "default" : account;
+        }
+    }
+
+    private static string AutoSavePath
+    {
+        get
+        {
+            string safe = SanitizeFileName(CurrentAccount);
+            return Path.Combine(SaveDirectory, "autosave_" + safe + ".json");
+        }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        var sb = new System.Text.StringBuilder(name.Length);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>当前登录账号是否存在未完成的无限模式自动存档。</summary>
+    public static bool HasAutoSave()
+    {
+        try { return File.Exists(AutoSavePath); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// 只读自动存档的元信息（不恢复运行时状态），用于主菜单显示「继续上次」提示。
+    /// </summary>
+    public static SaveSlotData PeekAutoSave()
+    {
+        try
+        {
+            string path = AutoSavePath;
+            if (!File.Exists(path)) return null;
+
+            string json = File.ReadAllText(path);
+            if (string.IsNullOrEmpty(json)) return null;
+
+            SaveSlotData data = JsonUtility.FromJson<SaveSlotData>(json);
+            if (data == null) return null;
+            if (data.visitedNodeIds == null) data.visitedNodeIds = new List<int>();
+            if (data.deck == null) data.deck = new List<SaveCardEntry>();
+            return data;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[SaveSystem] 读取自动存档失败：" + e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把当前进度写入当前账号的自动存档。仅无限模式有效；闯关模式调用直接返回 false。
+    /// 手动槽位（slot_1..3）不受影响。
+    /// </summary>
+    public static bool AutoSave()
+    {
+        if (!BattleRunState.HasRun)
+        {
+            Debug.LogWarning("[SaveSystem] 当前没有进行中的冒险，跳过自动存档。");
+            return false;
+        }
+        if (!BattleRunState.IsEndless) return false;
+
+        SaveSlotData data = BuildSaveData();
+        if (data == null) return false;
+
+        try
+        {
+            if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
+            string json = JsonUtility.ToJson(data, true);
+            File.WriteAllText(AutoSavePath, json);
+            Debug.Log("[SaveSystem] 已写入自动存档：" + AutoSavePath
+                      + "（第 " + (data.loopCount > 0 ? data.loopCount : 1) + " 轮，积分 " + data.score + "）");
+            return true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[SaveSystem] 写入自动存档失败：" + e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>读取自动存档并恢复运行时状态，返回数据（失败为 null）。</summary>
+    public static SaveSlotData LoadAutoSave()
+    {
+        SaveSlotData data = PeekAutoSave();
+        if (data == null) return null;
+
+        RestoreFromData(data);
+        Debug.Log("[SaveSystem] 已读取自动存档：角色 " + BattleRunState.Character
+                  + "，第 " + BattleRunState.LoopCount + " 轮，积分 " + BattleRunState.Score);
+        return data;
+    }
+
+    /// <summary>删除当前账号的自动存档（本局结束 / 死亡放弃 / 开始新局时调用）。</summary>
+    public static void DeleteAutoSave()
+    {
+        try
+        {
+            string path = AutoSavePath;
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[SaveSystem] 删除自动存档失败：" + e.Message);
+        }
     }
 }

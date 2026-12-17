@@ -87,6 +87,13 @@ public class MapScreen : MonoBehaviour
         CreateLines();
         RunSelfCheck();
         ApplyProgressionState();
+
+        // 无限模式：地图生成/恢复完成后自动存档，保证进度与地图种子最新，
+        // 这样无论从哪里返回，下次启动都能从当前地图进度继续。
+        if (BattleRunState.IsEndless && BattleRunState.HasRun)
+        {
+            SaveSystem.AutoSave();
+        }
     }
 
     /// <summary>

@@ -73,6 +73,8 @@ public class BattleScreen : MonoBehaviour
     private BattleSession _session;
     private bool _isFinalVictory;
     private bool _isEndlessLoop;
+    /// <summary>本场战斗是否以失败告终：失败后点「返回主界面」要清掉自动存档（本局已结束）。</summary>
+    private bool _runEndedByDefeat;
     private GameObject _rewardOverlay;
     private readonly List<CardDefinition> _rewardPicked = new List<CardDefinition>();
     private readonly List<Image> _rewardCardImages = new List<Image>();
@@ -963,6 +965,7 @@ public class BattleScreen : MonoBehaviour
         // 失败：不改动生命值，交给失败面板选择「再来一次」或「返回主界面」
         if (!victory)
         {
+            _runEndedByDefeat = true;
             ShowDefeatPanel();
             RefreshAll();
             return;
@@ -999,6 +1002,13 @@ public class BattleScreen : MonoBehaviour
                 resultTitle.text = scoreGain > 0 ? ("战斗胜利  +" + scoreGain + " 积分") : "战斗胜利";
                 resultTitle.color = new Color(0.95f, 0.82f, 0.35f);
             }
+        }
+
+        // 无限模式：本场已胜，自动存档并标记节点通过，保证返回/重开后续玩不会重打已赢的战斗
+        if (BattleRunState.IsEndless)
+        {
+            BattleRunState.NodeCleared = true;
+            SaveSystem.AutoSave();
         }
 
         // 通过怪物关卡后，从该角色剩余的 5 张卡里随机抽 3 张供玩家挑选
@@ -1101,13 +1111,36 @@ public class BattleScreen : MonoBehaviour
     /// <summary>再来一次：用本场战斗开始时的生命值重新开始这场战斗。</summary>
     private void RetryBattle()
     {
+        _runEndedByDefeat = false; // 选择「再来一次」，本局仍在继续，不清自动存档
         BattleRunState.Hp = Mathf.Max(1, _battleStartHp);
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);
     }
 
-    /// <summary>返回主界面：回到开始场景。</summary>
+    /// <summary>
+    /// 返回主界面：回到开始场景。
+    /// 无限模式下：战败放弃 → 清掉自动存档（本局结束）；主动退出 → 保存进度以便下次续玩。
+    /// 若刚击败 BOSS 停留在「本轮通过」面板，先推进到下一轮再存档，避免续玩卡在已通关的地图。
+    /// </summary>
     private void ReturnToMainMenu()
     {
+        if (BattleRunState.IsEndless)
+        {
+            if (_runEndedByDefeat)
+            {
+                // 战败后放弃：本局结束，不再保留续玩记录
+                SaveSystem.DeleteAutoSave();
+            }
+            else
+            {
+                if (_isEndlessLoop)
+                {
+                    // BOSS 已击败：推进到下一轮的起点再存，保证下次续玩有地图可走
+                    BattleRunState.ResetForEndlessLoop();
+                }
+                SaveSystem.AutoSave();
+            }
+        }
+
         SceneManager.LoadScene("SampleScene");
     }
 
@@ -1492,6 +1525,7 @@ public class BattleScreen : MonoBehaviour
     private void ContinueToNextLoop()
     {
         BattleRunState.ResetForEndlessLoop();
+        SaveSystem.AutoSave(); // 存下下一轮的起点，返回后也能从这一轮继续
         SceneManager.LoadScene("MapScreen");
     }
 

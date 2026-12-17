@@ -138,6 +138,9 @@ public static class BattleRunState
 
     public static void StartRun(BattleCharacter character)
     {
+        // 开始新局：放弃上一局（含无限模式自动存档）的续玩记录，避免新旧进度混淆
+        SaveSystem.DeleteAutoSave();
+
         HasRun = true;
         LoopCount = 1;
         Score = 0;
