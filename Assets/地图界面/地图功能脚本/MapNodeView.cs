@@ -25,6 +25,7 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
 
     private Image _image;
     private Image _glow;
+    private CanvasGroup _glowGroup;
     private Image _marker;
     private Action<MapNodeData> _onClick;
     private Sprite _markerSprite;
@@ -103,13 +104,12 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
 
     private void Update()
     {
-        if (_glow == null || !_glow.gameObject.activeSelf) return;
+        if (_glow == null || _glowGroup == null || !_glow.gameObject.activeSelf) return;
 
         _pulseTime += Time.unscaledDeltaTime;
         float alpha = 0.6f + 0.4f * Mathf.Sin(_pulseTime * 3.2f);
-        Color c = GlowColor;
-        c.a = Mathf.Clamp01(alpha);
-        _glow.color = c;
+        // 用 CanvasGroup 的透明度做呼吸效果，不修改 Image.color，避免每帧标记 UI 网格重建
+        _glowGroup.alpha = Mathf.Clamp01(alpha);
     }
 
     private void RefreshVisual()
@@ -164,6 +164,11 @@ public class MapNodeView : MonoBehaviour, IPointerClickHandler
         _glow.color = GlowColor;
         _glow.preserveAspect = true;
         _glow.raycastTarget = false;
+
+        _glowGroup = go.AddComponent<CanvasGroup>();
+        _glowGroup.alpha = 1f;
+        _glowGroup.blocksRaycasts = false;
+        _glowGroup.interactable = false;
     }
 
     private void BuildMarker()

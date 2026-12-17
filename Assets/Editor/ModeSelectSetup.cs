@@ -125,7 +125,8 @@ public static class ModeSelectSetup
         GameObject settings = CreatePlaqueButton(canvasGo.transform, "设置", LoadAsset<Sprite>(SettingsSpritePath),
             new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
             new Vector2(-304f, -52f), new Vector2(100f, 100f));
-        UnityEventTools.AddVoidPersistentListener(settings.GetComponent<Button>().onClick, new UnityAction(AudioSettingsPanel.Show));
+        // 点击事件由 ModeSelectScreenController 在运行时绑定 AudioSettingsPanel.Show
+        // （静态方法无法作为持久化监听目标，写在场景里会显示为丢失）
 
         // 返回（左上角）
         GameObject back = CreatePlaqueButton(canvasGo.transform, "返回", LoadAsset<Sprite>(BackSpritePath),

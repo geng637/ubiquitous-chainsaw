@@ -59,6 +59,9 @@ public class StartMenuItem : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
         }
 
         float target = _hovered ? 1f : 0f;
+        // 已经停在目标状态时不再重复写颜色与缩放，避免 TMP/Transform 每帧变脏
+        if (Mathf.Approximately(_blend, target)) return;
+
         _blend = Mathf.MoveTowards(_blend, target, Time.unscaledDeltaTime * 8f);
         ApplyVisual();
     }

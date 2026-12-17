@@ -62,7 +62,7 @@ public class ScreenAdaptation : MonoBehaviour
         if (_recheckTimer < RecheckInterval) return;
         _recheckTimer = 0f;
 
-        if (HasCanvasNeedAdjust()) ApplyToAllCanvases();
+        ApplyToAllCanvases();
     }
 
     /// <summary>
@@ -79,13 +79,17 @@ public class ScreenAdaptation : MonoBehaviour
         return heightScale <= widthScale ? 1f : 0f;
     }
 
+    /// <summary>
+    /// 扫描并调整所有画布；只写入真正发生变化的属性，避免无意义的 CanvasScaler 重建。
+    /// </summary>
     private void ApplyToAllCanvases()
     {
         _lastWidth = Screen.width;
         _lastHeight = Screen.height;
         float match = CalculateMatch(Screen.width, Screen.height);
 
-        Canvas[] canvases = FindObjectsOfType<Canvas>(true);
+        // 不需要排序，直接取回所有画布（含未激活），比 FindObjectsOfType 更省
+        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         for (int i = 0; i < canvases.Length; i++)
         {
             Canvas canvas = canvases[i];
@@ -99,38 +103,15 @@ public class ScreenAdaptation : MonoBehaviour
                 scaler = canvas.gameObject.AddComponent<CanvasScaler>();
             }
 
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(ReferenceWidth, ReferenceHeight);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = match;
-        }
-    }
-
-    /// <summary>检查是否有画布缺少 CanvasScaler 或匹配值不是当前分辨率应有的值。</summary>
-    private bool HasCanvasNeedAdjust()
-    {
-        float match = CalculateMatch(Screen.width, Screen.height);
-
-        Canvas[] canvases = FindObjectsOfType<Canvas>(true);
-        for (int i = 0; i < canvases.Length; i++)
-        {
-            Canvas canvas = canvases[i];
-            if (canvas == null || canvas.renderMode == RenderMode.WorldSpace) continue;
-
-            CanvasScaler scaler = canvas.GetComponent<CanvasScaler>();
-            if (scaler == null)
-            {
-                if (canvas.isRootCanvas) return true;
-                continue;
-            }
-
-            if (scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) return true;
-            if (scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight) return true;
-            if (!Mathf.Approximately(scaler.matchWidthOrHeight, match)) return true;
-
+            if (scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize)
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             Vector2 reference = scaler.referenceResolution;
-            if (!Mathf.Approximately(reference.x, ReferenceWidth) || !Mathf.Approximately(reference.y, ReferenceHeight)) return true;
+            if (!Mathf.Approximately(reference.x, ReferenceWidth) || !Mathf.Approximately(reference.y, ReferenceHeight))
+                scaler.referenceResolution = new Vector2(ReferenceWidth, ReferenceHeight);
+            if (scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight)
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            if (!Mathf.Approximately(scaler.matchWidthOrHeight, match))
+                scaler.matchWidthOrHeight = match;
         }
-        return false;
     }
 }

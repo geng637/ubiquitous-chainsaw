@@ -12,7 +12,18 @@ public class AudioSettingsPanel : MonoBehaviour
 
     private static AudioSettingsPanel _instance;
 
+    /// <summary>设置面板当前是否处于打开状态。</summary>
+    public static bool IsOpen
+    {
+        get { return _instance != null; }
+    }
+
     private TMP_FontAsset _font;
+
+    private void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape)) Close();
+    }
 
     public static void Show()
     {

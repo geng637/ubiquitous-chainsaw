@@ -204,17 +204,25 @@ public class AudioManager : MonoBehaviour
         _clickSource.PlayOneShot(_sfxClick);
     }
 
+    private static PointerEventData _clickPointerData;
+    private static EventSystem _clickPointerDataOwner;
+
     /// <summary>检测鼠标位置是否落在可交互的按钮上。</summary>
     private static bool PointerOverButton()
     {
         EventSystem es = EventSystem.current;
         if (es == null) return false;
 
-        var data = new PointerEventData(es);
-        data.position = Input.mousePosition;
+        // 复用事件数据对象，避免每次点击都分配一个新的 PointerEventData
+        if (_clickPointerData == null || _clickPointerDataOwner != es)
+        {
+            _clickPointerData = new PointerEventData(es);
+            _clickPointerDataOwner = es;
+        }
+        _clickPointerData.position = Input.mousePosition;
 
         RaycastBuffer.Clear();
-        es.RaycastAll(data, RaycastBuffer);
+        es.RaycastAll(_clickPointerData, RaycastBuffer);
 
         for (int i = 0; i < RaycastBuffer.Count; i++)
         {

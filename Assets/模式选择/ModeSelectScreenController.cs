@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// 独立「选择模式」场景的流程控制：
@@ -12,10 +13,26 @@ public class ModeSelectScreenController : MonoBehaviour
     public const string CharacterSelectSceneName = "CharacterSelect";
     public const string LeaderboardSceneName = "LeaderboardScreen";
 
+    private void Start()
+    {
+        BindSettingsButton();
+    }
+
+    /// <summary>设置齿轮在运行时绑定音量设置面板，避免场景中静态方法监听丢失目标。</summary>
+    private void BindSettingsButton()
+    {
+        Button[] buttons = FindObjectsOfType<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            if (buttons[i].name != "设置") continue;
+            buttons[i].onClick.AddListener(AudioSettingsPanel.Show);
+        }
+    }
+
     private void Update()
     {
-        // Esc 快速返回开始界面
-        if (Input.GetKeyDown(KeyCode.Escape)) CloseModeSelect();
+        // 设置面板打开时 Esc 先由面板自己处理，不退出当前界面
+        if (Input.GetKeyDown(KeyCode.Escape) && !AudioSettingsPanel.IsOpen) CloseModeSelect();
     }
 
     public void SelectCasual() { SelectMode("闯关"); }

@@ -731,7 +731,7 @@ public class BattleScreen : MonoBehaviour
         if (swapHint != null) swapHint.SetActive(_session.SelectionMode);
         if (endTurnButton != null) endTurnButton.interactable = !_session.BattleEnded && !_session.SelectionMode;
 
-        if (logText != null) logText.text = string.Join("\n", _logLines.ToArray());
+        if (logText != null) logText.text = string.Join("\n", _logLines);
     }
 
     private void UpdateIntent()
@@ -955,7 +955,7 @@ public class BattleScreen : MonoBehaviour
     {
         _logLines.Add(message);
         while (_logLines.Count > 7) _logLines.RemoveAt(0);
-        if (logText != null) logText.text = string.Join("\n", _logLines.ToArray());
+        if (logText != null) logText.text = string.Join("\n", _logLines);
     }
 
     private void HandleBattleEnded(bool victory)

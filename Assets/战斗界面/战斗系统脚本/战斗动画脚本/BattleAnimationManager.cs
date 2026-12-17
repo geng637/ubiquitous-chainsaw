@@ -1,7 +1,6 @@
 using UnityEngine;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 
 /// <summary>
 /// 战斗动画协调器（自动版）
@@ -43,7 +42,6 @@ public class BattleAnimationManager : MonoBehaviour
     private int _lastPlayerAttackCount = -1;
 
     private BattleScreen _battleScreen;
-    private FieldInfo _sessionField;
 
     private void Awake()
     {
@@ -133,14 +131,8 @@ public class BattleAnimationManager : MonoBehaviour
             if (_battleScreen == null) return null;
         }
 
-        if (_sessionField == null)
-        {
-            _sessionField = typeof(BattleScreen).GetField(
-                "_session", BindingFlags.NonPublic | BindingFlags.Instance);
-            if (_sessionField == null) return null;
-        }
-
-        return _sessionField.GetValue(_battleScreen) as BattleSession;
+        // 直接读公开属性，避免每帧反射取值
+        return _battleScreen.Session;
     }
 
     /// <summary>

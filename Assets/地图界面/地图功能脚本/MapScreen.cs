@@ -43,6 +43,7 @@ public class MapScreen : MonoBehaviour
     private readonly Dictionary<int, MapNodeView> _views = new Dictionary<int, MapNodeView>();
     private DashedLineGraphic _lineGraphic;
     private DashedLineGraphic _glowLineGraphic;
+    private CanvasGroup _glowLineGroup;
     private MapNodeData _currentNode;
 
     private void Start()
@@ -52,12 +53,11 @@ public class MapScreen : MonoBehaviour
 
     private void Update()
     {
-        if (_glowLineGraphic == null) return;
+        if (_glowLineGraphic == null || _glowLineGroup == null) return;
 
         float alpha = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 4f);
-        Color tint = glowLineColor;
-        tint.a = glowLineColor.a * Mathf.Clamp01(alpha);
-        _glowLineGraphic.color = tint;
+        // 用 CanvasGroup 控制呼吸透明度，避免每帧改 Graphic.color 触发连线网格重建
+        _glowLineGroup.alpha = Mathf.Clamp01(alpha);
     }
 
     /// <summary>重新生成并重建整张地图（仅运行时有效）。</summary>
@@ -179,6 +179,7 @@ public class MapScreen : MonoBehaviour
         _views.Clear();
         _lineGraphic = null;
         _glowLineGraphic = null;
+        _glowLineGroup = null;
 
         ClearContainer(nodeContainer);
         ClearContainer(lineContainer);
@@ -235,6 +236,10 @@ public class MapScreen : MonoBehaviour
     {
         _lineGraphic = CreateLineGraphic("连线", lineColor, dotRadius, dotSpacing);
         _glowLineGraphic = CreateLineGraphic("高亮连线", glowLineColor, dotRadius * 1.6f, dotSpacing * 0.9f);
+        _glowLineGroup = _glowLineGraphic.gameObject.AddComponent<CanvasGroup>();
+        _glowLineGroup.alpha = 1f;
+        _glowLineGroup.blocksRaycasts = false;
+        _glowLineGroup.interactable = false;
 
         var starts = new List<Vector2>();
         var ends = new List<Vector2>();
