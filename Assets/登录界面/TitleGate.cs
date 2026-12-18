@@ -13,6 +13,8 @@ public class TitleGate : MonoBehaviour
 
     private float _lastClick = -1f;
     private CanvasGroup _hintGroup;
+    private RectTransform _hintRect;
+    private Vector2 _hintBasePos;
     private float _hintTime;
 
     /// <summary>创建标题停留页；已存在时忽略。</summary>
@@ -71,6 +73,8 @@ public class TitleGate : MonoBehaviour
         rect.pivot = new Vector2(0.5f, 0f);
         rect.anchoredPosition = new Vector2(0f, 64f);
         rect.sizeDelta = new Vector2(1000f, 70f);
+        _hintRect = rect;
+        _hintBasePos = rect.anchoredPosition;
 
         var text = hintGo.AddComponent<TextMeshProUGUI>();
         TMP_FontAsset font = Resources.Load<TMP_FontAsset>("Fonts & Materials/SourceHanSansSC-Regular (1) SDF");
@@ -107,6 +111,12 @@ public class TitleGate : MonoBehaviour
         {
             _hintTime += Time.unscaledDeltaTime;
             _hintGroup.alpha = 0.40f + Mathf.Abs(Mathf.Sin(_hintTime * 2f)) * 0.38f;
+            // 提示文字轻微上下摆动
+            if (_hintRect != null)
+            {
+                float offsetY = Mathf.Sin(_hintTime * 2.2f) * 10f;
+                _hintRect.anchoredPosition = _hintBasePos + new Vector2(0f, offsetY);
+            }
         }
     }
 
