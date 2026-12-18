@@ -1136,6 +1136,7 @@ public class BattleScreen : MonoBehaviour
                 {
                     // BOSS 已击败：推进到下一轮的起点再存，保证下次续玩有地图可走
                     BattleRunState.ResetForEndlessLoop();
+                    _session = null; // 战斗已结束：清空会话，避免 AutoSave 用残余血量覆盖刚回满的生命
                 }
                 SaveSystem.AutoSave();
             }
@@ -1376,13 +1377,13 @@ public class BattleScreen : MonoBehaviour
         {
             resultTitle.text = "第 " + BattleRunState.LoopCount + " 轮通过";
             resultTitle.color = new Color(1f, 0.88f, 0.55f);
-            SetCenteredRect(resultTitle.rectTransform, new Vector2(0f, 170f), new Vector2(900f, 100f));
+            SetCenteredRect(resultTitle.rectTransform, new Vector2(0f, 190f), new Vector2(900f, 100f));
         }
 
         if (resultReturnButton != null)
         {
             SetCenteredRect((RectTransform)resultReturnButton.transform,
-                new Vector2(-150f, -110f), new Vector2(260f, 76f));
+                new Vector2(-150f, -170f), new Vector2(260f, 76f));
             TextMeshProUGUI label = resultReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null) label.text = "继续下一轮";
         }
@@ -1390,16 +1391,16 @@ public class BattleScreen : MonoBehaviour
         if (_endlessSummary == null)
         {
             CreateClearText("无限副标题", "轮回未止，继续前行", font,
-                new Vector2(0f, 100f), new Vector2(900f, 40f), 28f,
+                new Vector2(0f, 115f), new Vector2(900f, 44f), 28f,
                 new Color(0.92f, 0.86f, 0.74f), FontStyles.Normal);
 
             _endlessSummary = CreateClearText("无限摘要", "", font,
-                new Vector2(0f, 10f), new Vector2(720f, 160f), 26f,
+                new Vector2(0f, -15f), new Vector2(760f, 210f), 26f,
                 new Color(0.95f, 0.91f, 0.82f), FontStyles.Normal);
             _endlessSummary.lineSpacing = 12f;
 
             Button menuButton = CreateClearButton("返回主菜单按钮", "返回主菜单", font,
-                new Vector2(150f, -110f), new Vector2(260f, 76f),
+                new Vector2(150f, -170f), new Vector2(260f, 76f),
                 new Color(0.52f, 0.22f, 0.18f, 1f));
             menuButton.onClick.AddListener(ReturnToMainMenu);
         }
@@ -1521,10 +1522,11 @@ public class BattleScreen : MonoBehaviour
         SceneManager.LoadScene("MapScreen");
     }
 
-    /// <summary>无限模式「继续下一轮」：保留角色/血量/金币/卡组，仅重置地图进度，生成新地图。</summary>
+    /// <summary>无限模式「继续下一轮」：保留角色/金币/卡组，生命回满，仅重置地图进度，生成新地图。</summary>
     private void ContinueToNextLoop()
     {
         BattleRunState.ResetForEndlessLoop();
+        _session = null; // 战斗已结束：清空会话，避免 AutoSave 用残余血量覆盖刚回满的生命
         SaveSystem.AutoSave(); // 存下下一轮的起点，返回后也能从这一轮继续
         SceneManager.LoadScene("MapScreen");
     }

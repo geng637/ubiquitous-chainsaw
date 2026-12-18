@@ -215,12 +215,13 @@ public static class BattleRunState
     }
 
     /// <summary>
-    /// 无限模式击败 BOSS 后调用：保留角色 / 生命 / 金币 / 牌组，仅重置地图进度，
-    /// 让 MapScreen 用新随机种子生成下一张地图，实现关卡循环。
+    /// 无限模式击败 BOSS 后调用：保留角色 / 金币 / 牌组，生命回满，仅重置地图进度，
+    /// 让 MapScreen 用新随机种子生成下一张地图，实现关卡循环。同一轮内的战斗仍继承剩余血量。
     /// </summary>
     public static void ResetForEndlessLoop()
     {
         LoopCount++;
+        Hp = MaxHp;                  // 进入下一轮：血量回满
         MapSeed = 0;                 // 置 0 后 MapScreen 会用随机种子生成新地图
         CurrentNodeId = -1;
         CurrentLayer = -1;
