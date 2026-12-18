@@ -1117,11 +1117,9 @@ public class BattleScreen : MonoBehaviour
     }
 
     /// <summary>
-    /// 返回主界面：回到开始场景。
-    /// 无限模式下：战败放弃 → 清掉自动存档（本局结束）；主动退出 → 保存进度以便下次续玩。
-    /// 若刚击败 BOSS 停留在「本轮通过」面板，先推进到下一轮再存档，避免续玩卡在已通关的地图。
+    /// 离开战斗前的存档处理：战败放弃清掉自动存档；主动退出（含击败 BOSS 后推进下一轮）保存进度。
     /// </summary>
-    private void ReturnToMainMenu()
+    private void SaveBeforeLeavingBattle()
     {
         if (BattleRunState.IsEndless)
         {
@@ -1141,8 +1139,24 @@ public class BattleScreen : MonoBehaviour
                 SaveSystem.AutoSave();
             }
         }
+    }
 
+    /// <summary>
+    /// 返回主界面：回到开始场景。
+    /// </summary>
+    private void ReturnToMainMenu()
+    {
+        SaveBeforeLeavingBattle();
         SceneManager.LoadScene("SampleScene");
+    }
+
+    /// <summary>
+    /// 返回模式选择界面（不回主界面）：用于「本轮通过」面板的返回按钮。
+    /// </summary>
+    private void ReturnToModeSelect()
+    {
+        SaveBeforeLeavingBattle();
+        SceneManager.LoadScene("ModeSelectScreen");
     }
 
     /// <summary>胜利后弹出卡牌奖励选项框：随机 3 张（可重复），选中一张后按「选择」加入牌组。</summary>
@@ -1399,10 +1413,10 @@ public class BattleScreen : MonoBehaviour
                 new Color(0.95f, 0.91f, 0.82f), FontStyles.Normal);
             _endlessSummary.lineSpacing = 12f;
 
-            Button menuButton = CreateClearButton("返回主菜单按钮", "返回主菜单", font,
+            Button menuButton = CreateClearButton("返回按钮", "返回", font,
                 new Vector2(150f, -170f), new Vector2(260f, 76f),
                 new Color(0.52f, 0.22f, 0.18f, 1f));
-            menuButton.onClick.AddListener(ReturnToMainMenu);
+            menuButton.onClick.AddListener(ReturnToModeSelect);
         }
 
         string character = CardDatabase.GetCharacterName(BattleRunState.Character);
