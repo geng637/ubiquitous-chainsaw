@@ -8,6 +8,9 @@ public class BattleCardView : MonoBehaviour, IPointerEnterHandler, IPointerExitH
 {
     public CardInstance Card { get; private set; }
 
+    /// <summary>鼠标是否正在悬停这张卡。</summary>
+    public bool IsHovered { get { return _hovered; } }
+
     private RectTransform _rect;
     private Vector2 _basePosition;
     private Vector3 _baseScale = Vector3.one;
@@ -68,6 +71,16 @@ public class BattleCardView : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         if (!_hovered && _rect != null)
         {
             _rect.localEulerAngles = new Vector3(0f, 0f, rotation);
+        }
+    }
+
+    /// <summary>只刷 playable 灰显，跳过图片/位置/旋转——手牌数量没变时走这个快路径。</summary>
+    public void RefreshPlayable(bool playable)
+    {
+        var image = GetComponent<Image>();
+        if (image != null)
+        {
+            image.color = playable ? Color.white : new Color(0.75f, 0.75f, 0.75f, 1f);
         }
     }
 }

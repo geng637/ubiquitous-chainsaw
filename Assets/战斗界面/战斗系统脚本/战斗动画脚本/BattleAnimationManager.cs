@@ -67,9 +67,11 @@ public class BattleAnimationManager : MonoBehaviour
         if (hitFeedback == null)
             hitFeedback = FindObjectOfType<BattleHitFeedback>();
 
+        _battleScreen = FindObjectOfType<BattleScreen>();
+
         Debug.Log("[BattleAnim] 初始化完成. 角色=" + (characterAnimator != null)
             + " 敌人=" + (monsterAnimator != null)
-            + " Session=" + (GetSession() != null));
+            + " Session=" + (_battleScreen != null && _battleScreen.Session != null));
     }
 
     private void Update()

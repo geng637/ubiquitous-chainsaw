@@ -34,6 +34,11 @@ public class BattleCharacterAnimator : MonoBehaviour
     private Color originalColor;
     private bool hasCachedOriginalColor;
 
+    // 动画时长缓存：进入 Attack/Hurt 后读一次 stateInfo.length / speed，
+    // 后续直接 WaitForSeconds，取代每帧轮询 normalizedTime
+    private float _attackDuration;
+    private float _hurtDuration;
+
     private void Awake()
     {
         if (animator == null)
@@ -89,22 +94,23 @@ public class BattleCharacterAnimator : MonoBehaviour
     {
         // 先等待真正进入 Attack 状态（Trigger 到状态切换之间有过渡帧，不能当成已结束）
         float enterTimeout = 0.5f;
-        while (enterTimeout > 0f &&
-               !animator.GetCurrentAnimatorStateInfo(0).IsName("Attack"))
+        while (enterTimeout > 0f)
         {
+            var si = animator.GetCurrentAnimatorStateInfo(0);
+            if (si.IsName("Attack")) { _attackDuration = si.length / Mathf.Max(0.01f, si.speed); break; }
             enterTimeout -= Time.deltaTime;
             yield return null;
         }
 
-        // 再等待 Attack 播放完毕（切回 Idle 或播放到结尾都算结束）
-        while (true)
+        // 进入 Attack 后直接等 duration，不再每帧轮询 normalizedTime
+        if (_attackDuration > 0f)
         {
-            var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
-            if (!stateInfo.IsName("Attack") || stateInfo.normalizedTime >= 1f)
-            {
-                break;
-            }
-            yield return null;
+            yield return new WaitForSeconds(_attackDuration);
+        }
+        else
+        {
+            // 兜底：没进到 Attack 状态（比如 Animator Controller 没配 Attack 状态），给 0.3s 安全退出
+            yield return new WaitForSeconds(0.3f);
         }
 
         isAttacking = false;
@@ -181,14 +187,22 @@ public class BattleCharacterAnimator : MonoBehaviour
     /// </summary>
     private IEnumerator HurtCooldown()
     {
-        while (true)
+        float enterTimeout = 0.5f;
+        while (enterTimeout > 0f)
         {
-            var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
-            if (!stateInfo.IsName("Hurt"))
-            {
-                break;
-            }
+            var si = animator.GetCurrentAnimatorStateInfo(0);
+            if (si.IsName("Hurt")) { _hurtDuration = si.length / Mathf.Max(0.01f, si.speed); break; }
+            enterTimeout -= Time.deltaTime;
             yield return null;
+        }
+
+        if (_hurtDuration > 0f)
+        {
+            yield return new WaitForSeconds(_hurtDuration);
+        }
+        else
+        {
+            yield return new WaitForSeconds(0.2f);
         }
 
         isHurting = false;

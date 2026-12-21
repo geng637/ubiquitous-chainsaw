@@ -30,7 +30,7 @@ namespace UbiquitousChainsaw
         }
 
         /// <summary>提交成绩；只有高于该账号原记录时才写入。</summary>
-        public static void Submit(string user, int score)
+        public static void Submit(string user, int score, int floorsCleared = 0)
         {
             if (string.IsNullOrEmpty(user)) return;
 
@@ -38,15 +38,15 @@ namespace UbiquitousChainsaw
             LeaderboardEntry record = data.entries.Find(e => e.playerName == user);
             if (record == null)
             {
-                data.entries.Add(new LeaderboardEntry(user, score));
-            }
-            else if (score > record.score)
-            {
-                record.score = score;
+                data.entries.Add(new LeaderboardEntry(user, score, floorsCleared));
             }
             else
             {
-                return;
+                bool scoreImproved = score > record.score;
+                bool floorsImproved = floorsCleared > record.floorsCleared;
+                if (!scoreImproved && !floorsImproved) return;
+                if (scoreImproved) record.score = score;
+                if (floorsImproved) record.floorsCleared = floorsCleared;
             }
 
             Save(data);
@@ -59,6 +59,15 @@ namespace UbiquitousChainsaw
             LeaderboardFile data = Load();
             LeaderboardEntry record = data.entries.Find(e => e.playerName == user);
             return record != null ? record.score : 0;
+        }
+
+        /// <summary>取某个账号的最高通关层数，没有记录时返回 0。</summary>
+        public static int GetBestFloors(string user)
+        {
+            if (string.IsNullOrEmpty(user)) return 0;
+            LeaderboardFile data = Load();
+            LeaderboardEntry record = data.entries.Find(e => e.playerName == user);
+            return record != null ? record.floorsCleared : 0;
         }
 
         private static LeaderboardFile Load()

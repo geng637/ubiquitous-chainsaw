@@ -702,7 +702,13 @@ public class BattleScreen : MonoBehaviour
         if (drawCountText != null) drawCountText.text = _session.DrawPile.Count.ToString();
         if (discardCountText != null) discardCountText.text = _session.DiscardPile.Count.ToString();
         if (deckCountText != null) deckCountText.text = (_session.DrawPile.Count + _session.Hand.Count + _session.DiscardPile.Count).ToString();
-        if (turnText != null) turnText.text = "第 " + _session.Turn + " 回合";
+        if (turnText != null)
+        {
+            if (BattleRunState.IsEndless)
+                turnText.text = $"第 {BattleRunState.LoopCount} 层 · 第 {_session.Turn} 回合";
+            else
+                turnText.text = "第 " + _session.Turn + " 回合";
+        }
 
         if (keyText != null)
         {
@@ -823,52 +829,192 @@ public class BattleScreen : MonoBehaviour
 
     private void RebuildHand()
     {
-        for (int i = 0; i < _handViews.Count; i++)
-        {
-            if (_handViews[i] != null)
-            {
-                _handViews[i].transform.SetParent(null, false);
-                Destroy(_handViews[i]);
-            }
-        }
-        _handViews.Clear();
-
-        if (handRoot == null) return;
+        if (handRoot == null || _session == null) return;
 
         int count = _session.Hand.Count;
+        int oldCount = _handViews.Count;
+
+        // ============ 快路径 1：手牌数量没变 → 逐卡比身份 ============
+        if (count == oldCount && count > 0)
+        {
+            float spread = Mathf.Min(190f, 1450f / Mathf.Max(1, count));
+            bool anyCardChanged = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                CardInstance card = _session.Hand[i];
+                var view = _handViews[i].GetComponent<BattleCardView>();
+
+                if (view.Card != card)
+                {
+                    // 位置没变但卡牌身份变了（换手/抽牌插到中间）→ 全量刷新这一张
+                    anyCardChanged = true;
+                    float t = count <= 1 ? 0f : (i / (float)(count - 1)) * 2f - 1f;
+                    float x = (i - (count - 1) * 0.5f) * spread;
+                    float y = -26f - Mathf.Abs(t) * 26f;
+                    float rotation = t * 8f;
+                    view.Initialize(card, card.Def.Art, this, new Vector2(x, y), rotation, _session.CanPlay(card));
+                }
+                else
+                {
+                    // 同一张卡原地没变 → 只刷 playable 灰显
+                    view.RefreshPlayable(_session.CanPlay(card));
+                }
+            }
+            return;
+        }
+
+        // ============ 快路径 2：手牌为空 ============
+        if (count == 0)
+        {
+            for (int i = oldCount - 1; i >= 0; i--)
+            {
+                if (_handViews[i] != null)
+                {
+                    _handViews[i].transform.SetParent(null, false);
+                    Destroy(_handViews[i]);
+                }
+            }
+            _handViews.Clear();
+            return;
+        }
+
+        // ============ 增量路径：手牌数量变了 ============
+
+        // 先 Destroy 尾部多余的旧 View（旧手牌比新手牌多的场景：出牌/弃牌）
+        if (oldCount > count)
+        {
+            for (int i = oldCount - 1; i >= count; i--)
+            {
+                if (_handViews[i] != null)
+                {
+                    _handViews[i].transform.SetParent(null, false);
+                    Destroy(_handViews[i]);
+                }
+            }
+            _handViews.RemoveRange(count, oldCount - count);
+        }
+
+        float spread2 = Mathf.Min(190f, 1450f / Mathf.Max(1, count));
+
         for (int i = 0; i < count; i++)
         {
             CardInstance card = _session.Hand[i];
 
-            var go = new GameObject("Card_" + card.Def.DisplayName, typeof(RectTransform));
-            go.layer = handRoot.gameObject.layer;
-            var rect = (RectTransform)go.transform;
-            rect.SetParent(handRoot, false);
-            rect.anchorMin = new Vector2(0.5f, 0f);
-            rect.anchorMax = new Vector2(0.5f, 0f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.sizeDelta = new Vector2(CardWidth, CardHeight);
-
-            var image = go.AddComponent<Image>();
-            image.preserveAspect = true;
-
-            var view = go.AddComponent<BattleCardView>();
-
             float t = count <= 1 ? 0f : (i / (float)(count - 1)) * 2f - 1f;
-            float spread = Mathf.Min(190f, 1450f / Mathf.Max(1, count));
-            float x = (i - (count - 1) * 0.5f) * spread;
+            float x = (i - (count - 1) * 0.5f) * spread2;
             float y = -26f - Mathf.Abs(t) * 26f;
             float rotation = t * 8f;
 
-            view.Initialize(card, card.Def.Art, this, new Vector2(x, y), rotation, _session.CanPlay(card));
-            view.SetBaseRotation(rotation);
+            if (i < _handViews.Count)
+            {
+                var view = _handViews[i].GetComponent<BattleCardView>();
 
-            _handViews.Add(go);
+                if (view.Card == card)
+                {
+                    // 位置/卡牌都没变 → 只刷 playable + 位置（spread 可能因 count 变了）
+                    view.RefreshPlayable(_session.CanPlay(card));
+                    // 增量路径 count 变化会导致 spread 变化，位置/旋转必须同步
+                    view.SetBaseRotation(rotation);
+                    var rect = (RectTransform)_handViews[i].transform;
+                    rect.anchoredPosition = new Vector2(x, y);
+                    if (!view.IsHovered) rect.localEulerAngles = new Vector3(0f, 0f, rotation);
+                }
+                else
+                {
+                    // 复用旧 View 但卡牌身份变了 → 全量刷新
+                    view.Initialize(card, card.Def.Art, this, new Vector2(x, y), rotation, _session.CanPlay(card));
+                }
+            }
+            else
+            {
+                // 旧列表不够长：补新的
+                var go = CreateHandCardObject(card, x, y, rotation, _session.CanPlay(card));
+                _handViews.Add(go);
+            }
         }
+    }
+
+    /// <summary>抽一张全新的手牌 GameObject 出来，补进 _handViews。</summary>
+    private GameObject CreateHandCardObject(CardInstance card, float x, float y, float rotation, bool playable)
+    {
+        var go = new GameObject("Card_" + card.Def.DisplayName, typeof(RectTransform));
+        go.layer = handRoot.gameObject.layer;
+        var rect = (RectTransform)go.transform;
+        rect.SetParent(handRoot, false);
+        rect.anchorMin = new Vector2(0.5f, 0f);
+        rect.anchorMax = new Vector2(0.5f, 0f);
+        rect.pivot = new Vector2(0.5f, 0f);
+        rect.sizeDelta = new Vector2(CardWidth, CardHeight);
+
+        var image = go.AddComponent<Image>();
+        image.preserveAspect = true;
+
+        var view = go.AddComponent<BattleCardView>();
+        view.Initialize(card, card.Def.Art, this, new Vector2(x, y), rotation, playable);
+        view.SetBaseRotation(rotation);
+        return go;
     }
 
     private void RebuildStatusIcons(RectTransform root, Combatant combatant, List<GameObject> cache, Image leading)
     {
+        if (root == null) return;
+
+        // 先统计有效状态数（意图图标算行首一个），整行在头顶容器里居中排列
+        int statusCount = 0;
+        var validStatuses = new List<KeyValuePair<BattleStatus, int>>();
+        foreach (var pair in combatant.Statuses)
+        {
+            if (pair.Value <= 0) continue;
+            if (content.GetStatusIcon(pair.Key) == null) continue;
+            statusCount++;
+            validStatuses.Add(pair);
+        }
+
+        bool hasLeading = leading != null && leading.gameObject.activeSelf;
+        int totalCount = statusCount + (hasLeading ? 1 : 0);
+
+        // ============ 快路径：状态图标数量没变，只刷 sprite/位置/count ============
+        if (cache.Count == statusCount)
+        {
+            const float iconSize = 56f;
+            const float iconStep = 64f;
+            float x = -(totalCount - 1) * iconStep * 0.5f;
+
+            if (hasLeading)
+            {
+                var leadRect = leading.rectTransform;
+                leadRect.SetParent(root, false);
+                leadRect.anchorMin = new Vector2(0.5f, 0.5f);
+                leadRect.anchorMax = new Vector2(0.5f, 0.5f);
+                leadRect.pivot = new Vector2(0.5f, 0.5f);
+                leadRect.sizeDelta = new Vector2(iconSize, iconSize);
+                leadRect.anchoredPosition = new Vector2(x, 0f);
+                x += iconStep;
+            }
+
+            for (int i = 0; i < statusCount; i++)
+            {
+                var pair = validStatuses[i];
+                var go = cache[i];
+                if (go == null) continue;
+
+                Sprite icon = content.GetStatusIcon(pair.Key);
+                var rect = (RectTransform)go.transform;
+                rect.SetParent(root, false);
+                rect.anchoredPosition = new Vector2(x, 0f);
+                x += iconStep;
+
+                var image = go.GetComponent<Image>();
+                if (image != null && icon != null) image.sprite = icon;
+
+                var countText = go.GetComponentInChildren<TextMeshProUGUI>();
+                if (countText != null) countText.text = pair.Value.ToString();
+            }
+            return;
+        }
+
+        // ============ 慢路径：数量变了，全 Destroy + 重建 ============
         for (int i = 0; i < cache.Count; i++)
         {
             if (cache[i] != null)
@@ -879,38 +1025,26 @@ public class BattleScreen : MonoBehaviour
         }
         cache.Clear();
 
-        if (root == null) return;
+        const float iconSize2 = 56f;
+        const float iconStep2 = 64f;
+        bool hasLeading2 = leading != null && leading.gameObject.activeSelf;
+        int totalCount2 = statusCount + (hasLeading2 ? 1 : 0);
+        float x2 = -(totalCount2 - 1) * iconStep2 * 0.5f;
 
-        // 先统计有效状态数（意图图标算行首一个），整行在头顶容器里居中排列
-        int statusCount = 0;
-        foreach (var pair in combatant.Statuses)
-        {
-            if (pair.Value <= 0) continue;
-            if (content.GetStatusIcon(pair.Key) == null) continue;
-            statusCount++;
-        }
-        const float iconSize = 56f;
-        const float iconStep = 64f;
-        bool hasLeading = leading != null && leading.gameObject.activeSelf;
-        int totalCount = statusCount + (hasLeading ? 1 : 0);
-        float x = -(totalCount - 1) * iconStep * 0.5f;
-
-        if (hasLeading)
+        if (hasLeading2)
         {
             var leadRect = leading.rectTransform;
-            // 意图图标要并入状态行，必须先挂到行容器下，否则锚点相对的是画布而不是头顶那一行
             leadRect.SetParent(root, false);
             leadRect.anchorMin = new Vector2(0.5f, 0.5f);
             leadRect.anchorMax = new Vector2(0.5f, 0.5f);
             leadRect.pivot = new Vector2(0.5f, 0.5f);
-            leadRect.sizeDelta = new Vector2(iconSize, iconSize);
-            leadRect.anchoredPosition = new Vector2(x, 0f);
-            x += iconStep;
+            leadRect.sizeDelta = new Vector2(iconSize2, iconSize2);
+            leadRect.anchoredPosition = new Vector2(x2, 0f);
+            x2 += iconStep2;
         }
 
-        foreach (var pair in combatant.Statuses)
+        foreach (var pair in validStatuses)
         {
-            if (pair.Value <= 0) continue;
             Sprite icon = content.GetStatusIcon(pair.Key);
             if (icon == null) continue;
 
@@ -921,8 +1055,8 @@ public class BattleScreen : MonoBehaviour
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = new Vector2(iconSize, iconSize);
-            rect.anchoredPosition = new Vector2(x, 0f);
+            rect.sizeDelta = new Vector2(iconSize2, iconSize2);
+            rect.anchoredPosition = new Vector2(x2, 0f);
 
             var image = go.AddComponent<Image>();
             image.sprite = icon;
@@ -949,7 +1083,7 @@ public class BattleScreen : MonoBehaviour
             text.outlineColor = new Color(0f, 0f, 0f, 0.9f);
 
             cache.Add(go);
-            x += iconStep;
+            x2 += iconStep2;
         }
     }
 
@@ -1033,12 +1167,14 @@ public class BattleScreen : MonoBehaviour
         return gain;
     }
 
-    /// <summary>把当前累计积分写入排行榜，按登录账号保留历史最高分。</summary>
+    /// <summary>把当前累计积分 + 通关层数写入排行榜，按登录账号保留历史最高分/最多层。</summary>
     private void SubmitScoreToLeaderboard()
     {
         string account = PlayerPrefs.GetString(LeaderboardScreen.LastAccountKey, string.Empty);
         if (string.IsNullOrEmpty(account)) return;
-        LeaderboardStore.Submit(account, BattleRunState.Score);
+        // LoopCount 在 BOSS 打完、回满血、ResetForEndlessLoop 之前调用，
+        // 所以此时 LoopCount 就是"已通关层数"（刚打完的这一层算在内）
+        LeaderboardStore.Submit(account, BattleRunState.Score, BattleRunState.LoopCount);
     }
 
     /// <summary>战斗失败弹窗：选项框背景，提供「再来一次」和「返回主界面」。</summary>

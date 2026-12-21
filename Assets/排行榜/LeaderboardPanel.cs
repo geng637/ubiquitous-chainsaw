@@ -12,13 +12,16 @@ namespace UbiquitousChainsaw
     {
         public string playerName;
         public int score;
+        /// <summary>无限模式累计通关层数（BOSS 打过的轮数）。</summary>
+        public int floorsCleared;
 
         public LeaderboardEntry() { }
 
-        public LeaderboardEntry(string playerName, int score)
+        public LeaderboardEntry(string playerName, int score, int floorsCleared = 0)
         {
             this.playerName = playerName;
             this.score = score;
+            this.floorsCleared = floorsCleared;
         }
     }
 
