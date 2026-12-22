@@ -224,13 +224,10 @@ public class AudioManager : MonoBehaviour
         RaycastBuffer.Clear();
         es.RaycastAll(_clickPointerData, RaycastBuffer);
 
-        for (int i = 0; i < RaycastBuffer.Count; i++)
-        {
-            Button button = RaycastBuffer[i].gameObject.GetComponentInParent<Button>();
-            if (button != null && button.IsInteractable()) return true;
-        }
-
-        return false;
+        if (RaycastBuffer.Count == 0) return false;
+        // 只有最上层的可点击对象才算按钮点击；遮罩后面的按钮不应在点击空白处时发声。
+        Button button = RaycastBuffer[0].gameObject.GetComponentInParent<Button>();
+        return button != null && button.IsInteractable();
     }
 
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -247,19 +244,17 @@ public class AudioManager : MonoBehaviour
 
         if (clip == null) return;
 
-        _bgmIsBattle = inBattle;
-
         // 同类场景之间切换时保持当前播放，不打断、不重新淡入
         if (_currentBgmKey == key && (_bgmSource.isPlaying || _bgmFade != null)) return;
 
         _currentBgmKey = key;
 
         if (_bgmFade != null) StopCoroutine(_bgmFade);
-        _bgmFade = StartCoroutine(FadeToBgm(clip));
+        _bgmFade = StartCoroutine(FadeToBgm(clip, inBattle));
     }
 
     /// <summary>先淡出当前曲目，再换成目标曲目淡入，避免切场景时音乐硬切。</summary>
-    private IEnumerator FadeToBgm(AudioClip clip)
+    private IEnumerator FadeToBgm(AudioClip clip, bool inBattle)
     {
         if (_bgmSource.isPlaying)
         {
@@ -275,6 +270,8 @@ public class AudioManager : MonoBehaviour
         }
 
         _bgmLevel = 0f;
+        // 旧曲淡出仍使用旧场景的通道音量，切换新曲时再启用新场景的音量通道。
+        _bgmIsBattle = inBattle;
         _bgmSource.Stop();
         _bgmSource.clip = clip;
         // 播完自动从头重复，中间不留停顿，保证音乐连贯

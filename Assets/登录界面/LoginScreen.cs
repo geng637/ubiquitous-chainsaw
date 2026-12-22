@@ -1,9 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -62,36 +59,35 @@ public class LoginScreen : MonoBehaviour
             if (!isQuitButton) continue;
 
             button.onClick.RemoveAllListeners();
-            button.onClick.AddListener(Show);
+            button.onClick.AddListener(LogoutAndShow);
             return;
         }
     }
 
-    [Serializable]
-    private class AccountData
+    /// <summary>主菜单「退出」现在表示退出登录：清除服务器 JWT 后重新显示账号登录。</summary>
+    public static void LogoutAndShow()
     {
-        public string user;
-        public string hash;
-    }
-
-    [Serializable]
-    private class AccountStore
-    {
-        public List<AccountData> accounts = new List<AccountData>();
+        ApiClient.EnsureInstance();
+        ApiClient.Instance.ClearAuth();
+        Show();
     }
 
     private TMP_FontAsset _font;
     private TMP_InputField _accountInput;
     private TMP_InputField _passwordInput;
     private TMP_InputField _confirmInput;
+    private TMP_InputField _nicknameInput;
     private GameObject _confirmRoot;
+    private GameObject _nicknameRoot;
     private TextMeshProUGUI _title;
     private TextMeshProUGUI _message;
     private TextMeshProUGUI _primaryLabel;
     private TextMeshProUGUI _secondaryLabel;
+    private Button _primaryButton;
+    private Button _secondaryButton;
     private CanvasGroup _canvasGroup;
     private bool _registerMode;
-    private AccountStore _store;
+    private bool _busy;
 
     private RectTransform _panelRt;
     private Vector2 _panelBasePos;
@@ -103,17 +99,12 @@ public class LoginScreen : MonoBehaviour
     private readonly Color _ink = new Color(0.16f, 0.13f, 0.10f);
     private readonly Color _parchment = new Color(0.91f, 0.85f, 0.74f);
 
-    private static string StorePath
-    {
-        get { return Path.Combine(Application.persistentDataPath, "accounts.json"); }
-    }
-
     private void Awake()
     {
         _font = Resources.Load<TMP_FontAsset>("Fonts & Materials/SourceHanSansSC-Regular (1) SDF");
         if (_font == null) _font = TMP_Settings.defaultFontAsset;
 
-        _store = LoadStore();
+        ApiClient.EnsureInstance();
         EnsureEventSystem();
         BuildUI();
 
@@ -123,7 +114,14 @@ public class LoginScreen : MonoBehaviour
 
     private void Start()
     {
-        if (_accountInput != null) _accountInput.ActivateInputField();
+        if (ApiClient.Instance.HasToken)
+        {
+            StartCoroutine(ValidateStoredSession());
+        }
+        else if (_accountInput != null)
+        {
+            _accountInput.ActivateInputField();
+        }
     }
 
     private void BuildUI()
@@ -177,7 +175,8 @@ public class LoginScreen : MonoBehaviour
         var panelGo = new GameObject("Panel", typeof(RectTransform), typeof(Image));
         panelGo.transform.SetParent(canvasGo.transform, false);
         var panelRt = (RectTransform)panelGo.transform;
-        Place(panelRt, new Vector2(0f, -105f), new Vector2(700f, 480f));
+        // 整个表单收进 Background 中央画框的内侧范围。
+        Place(panelRt, new Vector2(0f, -140f), new Vector2(720f, 450f));
         _panelRt = panelRt;
         _panelBasePos = panelRt.anchoredPosition;
 
@@ -185,38 +184,51 @@ public class LoginScreen : MonoBehaviour
         panel.color = new Color(0.04f, 0.05f, 0.08f, 0.62f);
 
         _title = CreateText(panelGo.transform, "Title", "账号登录", 36f, _gold, TextAlignmentOptions.Center);
-        Place(_title.rectTransform, new Vector2(0f, 185f), new Vector2(620f, 56f));
+        Place(_title.rectTransform, new Vector2(0f, 180f), new Vector2(620f, 50f));
 
         _accountInput = CreateInput(panelGo.transform, "AccountInput", "请输入账号", false);
-        Place((RectTransform)_accountInput.transform, new Vector2(0f, 56f), new Vector2(440f, 64f));
+        _accountInput.characterLimit = 24;
+        Place((RectTransform)_accountInput.transform, new Vector2(0f, 113f), new Vector2(440f, 54f));
+
+        _nicknameInput = CreateInput(panelGo.transform, "NicknameInput", "请输入昵称", false);
+        _nicknameInput.characterLimit = 24;
+        _nicknameRoot = _nicknameInput.gameObject;
+        Place((RectTransform)_nicknameInput.transform, new Vector2(0f, 47f), new Vector2(440f, 54f));
+        _nicknameRoot.SetActive(false);
 
         _passwordInput = CreateInput(panelGo.transform, "PasswordInput", "请输入密码", true);
-        Place((RectTransform)_passwordInput.transform, new Vector2(0f, -24f), new Vector2(440f, 64f));
+        _passwordInput.characterLimit = 72;
+        Place((RectTransform)_passwordInput.transform, new Vector2(0f, -19f), new Vector2(440f, 54f));
 
         _confirmInput = CreateInput(panelGo.transform, "ConfirmInput", "请再次输入密码", true);
+        _confirmInput.characterLimit = 72;
         _confirmRoot = _confirmInput.gameObject;
-        Place((RectTransform)_confirmInput.transform, new Vector2(0f, -84f), new Vector2(440f, 64f));
+        Place((RectTransform)_confirmInput.transform, new Vector2(0f, -85f), new Vector2(440f, 54f));
         _confirmRoot.SetActive(false);
 
-        _message = CreateText(panelGo.transform, "Message", "首次使用请先注册", 22f,
+        _message = CreateText(panelGo.transform, "Message", "首次使用请先注册；之后登录会自动验证", 22f,
             new Color(0.78f, 0.75f, 0.68f), TextAlignmentOptions.Center);
-        Place(_message.rectTransform, new Vector2(0f, -141f), new Vector2(620f, 34f));
+        _message.enableWordWrapping = true;
+        Place(_message.rectTransform, new Vector2(0f, -134f), new Vector2(660f, 34f));
 
-        Button primary = CreateButton(panelGo.transform, "PrimaryButton", "登录",
-            new Vector2(-110f, -211f), new Vector2(200f, 56f),
+        _primaryButton = CreateButton(panelGo.transform, "PrimaryButton", "登录",
+            new Vector2(-110f, -183f), new Vector2(200f, 50f),
             new Color(0.78f, 0.56f, 0.25f), _ink);
-        primary.onClick.AddListener(OnPrimary);
-        _primaryLabel = primary.GetComponentInChildren<TextMeshProUGUI>(true);
+        _primaryButton.onClick.AddListener(OnPrimary);
+        _primaryLabel = _primaryButton.GetComponentInChildren<TextMeshProUGUI>(true);
 
-        Button secondary = CreateButton(panelGo.transform, "SecondaryButton", "注册",
-            new Vector2(110f, -211f), new Vector2(200f, 56f),
+        _secondaryButton = CreateButton(panelGo.transform, "SecondaryButton", "注册",
+            new Vector2(110f, -183f), new Vector2(200f, 50f),
             new Color(0.28f, 0.21f, 0.15f), new Color(0.93f, 0.86f, 0.74f));
-        secondary.onClick.AddListener(OnSecondary);
-        _secondaryLabel = secondary.GetComponentInChildren<TextMeshProUGUI>(true);
+        _secondaryButton.onClick.AddListener(OnSecondary);
+        _secondaryLabel = _secondaryButton.GetComponentInChildren<TextMeshProUGUI>(true);
 
         _accountInput.onSubmit.AddListener(_ => OnPrimary());
         _passwordInput.onSubmit.AddListener(_ => OnPrimary());
         _confirmInput.onSubmit.AddListener(_ => OnPrimary());
+        _nicknameInput.onSubmit.AddListener(_ => OnPrimary());
+
+        ApplyMode();
     }
 
     private static void EnsureEventSystem()
@@ -341,20 +353,28 @@ public class LoginScreen : MonoBehaviour
 
     private void OnPrimary()
     {
+        if (_busy) return;
+
         string user = _accountInput.text.Trim();
         string password = _passwordInput.text;
 
         if (_registerMode)
         {
+            string nickname = _nicknameInput.text.Trim();
             string confirm = _confirmInput.text;
-            if (user.Length < 2)
+            if (!IsValidUsername(user))
             {
-                ShowError("账号至少需要 2 个字符");
+                ShowError("账号需为 3~24 位字母、数字或下划线");
                 return;
             }
-            if (password.Length < 6)
+            if (password.Length < 8 || password.Length > 72)
             {
-                ShowError("密码至少需要 6 位");
+                ShowError("密码需为 8~72 位");
+                return;
+            }
+            if (nickname.Length == 0 || nickname.Length > 24)
+            {
+                ShowError("昵称需为 1~24 个字符");
                 return;
             }
             if (password != confirm)
@@ -362,22 +382,8 @@ public class LoginScreen : MonoBehaviour
                 ShowError("两次输入的密码不一致");
                 return;
             }
-            if (FindAccount(user) != null)
-            {
-                ShowError("该账号已注册，请直接登录");
-                return;
-            }
-
-            _store.accounts.Add(new AccountData { user = user, hash = Hash(user, password) });
-            SaveStore();
-
-            _registerMode = false;
-            ApplyMode();
-            _accountInput.text = user;
-            _passwordInput.text = string.Empty;
-            _confirmInput.text = string.Empty;
-            ShowSuccess("注册成功，请登录");
-            _passwordInput.ActivateInputField();
+            BeginBusy("正在注册...");
+            StartCoroutine(RegisterRoutine(user, password, nickname));
             return;
         }
 
@@ -387,24 +393,101 @@ public class LoginScreen : MonoBehaviour
             return;
         }
 
-        AccountData account = FindAccount(user);
-        if (account == null || account.hash != Hash(user, password))
+        BeginBusy("正在登录...");
+        StartCoroutine(LoginRoutine(user, password));
+    }
+
+    private static bool IsValidUsername(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length < 3 || value.Length > 24) return false;
+        for (int i = 0; i < value.Length; i++)
         {
-            ShowError("账号或密码错误");
-            return;
+            char c = value[i];
+            bool valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                         || (c >= '0' && c <= '9') || c == '_';
+            if (!valid) return false;
+        }
+        return true;
+    }
+
+    private IEnumerator ValidateStoredSession()
+    {
+        _busy = true;
+        SetInputsInteractable(false);
+        ShowHint("正在验证登录状态...");
+        bool ok = false;
+        string error = null;
+        yield return ApiClient.Instance.FetchMe(
+            u => ok = true,
+            message => error = message);
+
+        if (ok)
+        {
+            OnAuthenticated();
+            yield break;
         }
 
-        // 记住当前账号，供排行榜等界面显示「我的排名」
-        PlayerPrefs.SetString(UbiquitousChainsaw.LeaderboardScreen.LastAccountKey, user);
-        PlayerPrefs.Save();
+        _busy = false;
+        SetInputsInteractable(true);
+        if (string.IsNullOrEmpty(error)) ShowHint("请登录或注册账号");
+        else ShowError(error);
+        if (!string.IsNullOrEmpty(error)) Debug.LogWarning("[LoginScreen] 登录状态验证失败：" + error);
+        if (_accountInput != null) _accountInput.ActivateInputField();
+    }
 
+    private IEnumerator LoginRoutine(string user, string password)
+    {
+        yield return ApiClient.Instance.Login(user, password,
+            response => OnAuthenticated(),
+            message => OnAuthFailure(message));
+    }
+
+    private IEnumerator RegisterRoutine(string user, string password, string nickname)
+    {
+        yield return ApiClient.Instance.Register(user, password, nickname,
+            response => OnAuthenticated(),
+            message => OnAuthFailure(message));
+    }
+
+    private void OnAuthenticated()
+    {
+        _busy = false;
+        _passwordInput.text = string.Empty;
+        _confirmInput.text = string.Empty;
+        SaveLoadUI.ResetResumePromptForSession();
+        ApiClient.Instance.TryFlushPendingSubmissions();
         ShowSuccess("登录成功");
         TitleGate.Show();
         StartCoroutine(FadeOut());
     }
 
+    private void OnAuthFailure(string message)
+    {
+        _busy = false;
+        SetInputsInteractable(true);
+        ShowError(string.IsNullOrEmpty(message) ? "登录失败，请稍后重试" : message);
+    }
+
+    private void BeginBusy(string hint)
+    {
+        _busy = true;
+        SetInputsInteractable(false);
+        ShowHint(hint);
+    }
+
+    private void SetInputsInteractable(bool interactable)
+    {
+        if (_accountInput != null) _accountInput.interactable = interactable;
+        if (_passwordInput != null) _passwordInput.interactable = interactable;
+        if (_confirmInput != null) _confirmInput.interactable = interactable;
+        if (_nicknameInput != null) _nicknameInput.interactable = interactable;
+        if (_primaryButton != null) _primaryButton.interactable = interactable;
+        if (_secondaryButton != null) _secondaryButton.interactable = interactable;
+    }
+
     private void OnSecondary()
     {
+        if (_busy) return;
         _registerMode = !_registerMode;
         ApplyMode();
         _passwordInput.text = string.Empty;
@@ -412,8 +495,8 @@ public class LoginScreen : MonoBehaviour
 
         if (_registerMode)
         {
-            ShowHint("请输入账号和密码完成注册");
-            _confirmInput.ActivateInputField();
+            ShowHint("请输入账号、昵称和密码完成注册");
+            _nicknameInput.ActivateInputField();
         }
         else
         {
@@ -424,10 +507,29 @@ public class LoginScreen : MonoBehaviour
 
     private void ApplyMode()
     {
-        _confirmRoot.SetActive(_registerMode);
-        _title.text = _registerMode ? "注册账号" : "账号登录";
-        _primaryLabel.text = _registerMode ? "注册" : "登录";
-        _secondaryLabel.text = _registerMode ? "返回登录" : "注册";
+        bool register = _registerMode;
+        _confirmRoot.SetActive(register);
+        _nicknameRoot.SetActive(register);
+        _title.text = register ? "注册账号" : "账号登录";
+        _primaryLabel.text = register ? "注册" : "登录";
+        _secondaryLabel.text = register ? "返回登录" : "注册";
+
+        // 两种模式共用同一画框：注册有 4 个输入框，登录只有 2 个，分别调整纵向排布。
+        SetAnchoredY((RectTransform)_accountInput.transform, register ? 113f : 90f);
+        SetAnchoredY((RectTransform)_nicknameInput.transform, 47f);
+        SetAnchoredY((RectTransform)_passwordInput.transform, register ? -19f : 5f);
+        SetAnchoredY((RectTransform)_confirmInput.transform, -85f);
+        SetAnchoredY(_message.rectTransform, register ? -134f : -65f);
+        SetAnchoredY((RectTransform)_primaryButton.transform, register ? -183f : -150f);
+        SetAnchoredY((RectTransform)_secondaryButton.transform, register ? -183f : -150f);
+    }
+
+    private static void SetAnchoredY(RectTransform rt, float y)
+    {
+        if (rt == null) return;
+        Vector2 position = rt.anchoredPosition;
+        position.y = y;
+        rt.anchoredPosition = position;
     }
 
     private void ShowError(string text)
@@ -481,9 +583,7 @@ public class LoginScreen : MonoBehaviour
 
     private IEnumerator FadeOut()
     {
-        _accountInput.interactable = false;
-        _passwordInput.interactable = false;
-        _confirmInput.interactable = false;
+        SetInputsInteractable(false);
 
         float t = 0f;
         while (t < 0.25f)
@@ -494,58 +594,6 @@ public class LoginScreen : MonoBehaviour
         }
 
         Destroy(gameObject);
-    }
-
-    private static AccountStore LoadStore()
-    {
-        try
-        {
-            if (File.Exists(StorePath))
-            {
-                var store = JsonUtility.FromJson<AccountStore>(File.ReadAllText(StorePath, Encoding.UTF8));
-                if (store != null && store.accounts != null) return store;
-            }
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[LoginScreen] 读取账号数据失败：" + e.Message);
-        }
-        return new AccountStore();
-    }
-
-    private void SaveStore()
-    {
-        try
-        {
-            File.WriteAllText(StorePath, JsonUtility.ToJson(_store, true), Encoding.UTF8);
-        }
-        catch (Exception e)
-        {
-            Debug.LogError("[LoginScreen] 保存账号数据失败：" + e.Message);
-            ShowError("账号保存失败，请检查磁盘权限");
-        }
-    }
-
-    private AccountData FindAccount(string user)
-    {
-        for (int i = 0; i < _store.accounts.Count; i++)
-        {
-            if (string.Equals(_store.accounts[i].user, user, StringComparison.Ordinal))
-                return _store.accounts[i];
-        }
-        return null;
-    }
-
-    private static string Hash(string user, string password)
-    {
-        using (var sha = SHA256.Create())
-        {
-            byte[] data = Encoding.UTF8.GetBytes(user + "|" + password);
-            byte[] hash = sha.ComputeHash(data);
-            var builder = new StringBuilder(hash.Length * 2);
-            for (int i = 0; i < hash.Length; i++) builder.Append(hash[i].ToString("x2"));
-            return builder.ToString();
-        }
     }
 }
 
@@ -559,4 +607,3 @@ public class LoginInputFocus : MonoBehaviour, IPointerClickHandler
         if (input != null) input.ActivateInputField();
     }
 }
-

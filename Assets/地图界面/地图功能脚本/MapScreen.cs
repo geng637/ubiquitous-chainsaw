@@ -75,9 +75,10 @@ public class MapScreen : MonoBehaviour
         ClearGenerated();
         _currentNode = null;
 
-        int usedSeed = BattleRunState.MapSeed != 0
+        int usedSeed = BattleRunState.HasServerSeed
             ? BattleRunState.MapSeed
-            : (seed != 0 ? seed : Environment.TickCount);
+            : (BattleRunState.MapSeed != 0 ? BattleRunState.MapSeed
+                : (seed != 0 ? seed : Environment.TickCount));
         BattleRunState.MapSeed = usedSeed;
 
         _graph = MapGenerator.Generate(usedSeed);

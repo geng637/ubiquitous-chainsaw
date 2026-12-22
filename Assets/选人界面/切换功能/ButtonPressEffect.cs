@@ -8,7 +8,7 @@ using UnityEngine.UI;
 /// 注意：按钮的 Transition 需要设为 None，避免和 Button 自带的 ColorTint 互相覆盖。
 /// </summary>
 [RequireComponent(typeof(Image))]
-public class ButtonPressEffect : MonoBehaviour
+public class ButtonPressEffect : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
 {
     [Tooltip("按下时颜色变深的程度，0.7 表示亮度变为原来的 70%")]
     [Range(0.1f, 1f)]

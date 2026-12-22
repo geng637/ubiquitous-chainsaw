@@ -121,14 +121,17 @@ public class BattleScreen : MonoBehaviour
         // 读档或放弃战斗后再次进入该节点时，取回战斗快照接着打，而不是重新开始
         BattleSnapshot snapshot = SaveSystem.TakePendingBattleSnapshot(
             BattleRunState.PendingNode, BattleRunState.CurrentNodeId);
-        if (snapshot != null)
-        {
-            _session = BattleSession.RestoreSnapshot(
+        BattleSession restored = snapshot != null
+            ? BattleSession.RestoreSnapshot(
                 BattleRunState.Character,
                 BattleRunState.PendingNode,
                 enemyConfig,
                 snapshot,
-                BattleRunState.Deck);
+                BattleRunState.Deck)
+            : null;
+        if (restored != null)
+        {
+            _session = restored;
             _battleStartHp = snapshot.battleStartHp > 0 ? snapshot.battleStartHp : BattleRunState.Hp;
         }
         else
@@ -573,6 +576,10 @@ public class BattleScreen : MonoBehaviour
 
         // 牌堆面板打开时屏蔽快捷键，避免查看卡组时误出牌或结束回合
         if (pilePanel != null && pilePanel.activeSelf) return;
+
+        // 设置、音量与存档弹窗打开时同样屏蔽战斗快捷键，避免在看不到战斗的状态下操作。
+        if (settingsPanel != null && settingsPanel.activeSelf) return;
+        if (AudioSettingsPanel.IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Space)) OnEndTurnClicked();
 
@@ -1106,7 +1113,7 @@ public class BattleScreen : MonoBehaviour
         // 胜利保留剩余生命
         BattleRunState.ApplyBattleResult(_session.Player.Hp);
 
-        // 无限模式：按节点类型累计排位积分并同步排行榜（普通 +10 / 精英 +20 / BOSS +30）
+        // 无限模式：按节点类型累计积分（普通 +10 / 精英 +20 / BOSS +30），整局结束才结算上榜
         int scoreGain = BattleRunState.IsEndless ? AddEndlessScore() : 0;
 
         // 最终 BOSS 胜利
@@ -1115,11 +1122,15 @@ public class BattleScreen : MonoBehaviour
             if (BattleRunState.IsEndless)
             {
                 // 无限模式：不结束本局，弹「本轮通过」面板，玩家可继续下一轮或主动返回
+                // 立即记录 BOSS 已通过、积分与金币；读档恢复时由 SaveSystem 推进到下一轮。
+                BattleRunState.NodeCleared = true;
+                SaveSystem.AutoSave();
                 ShowEndlessLoopPanel();
             }
             else
             {
                 // 闯关模式：在现有结果面板上换成通关结算
+                SubmitTimeRunVictory();
                 ShowFinalVictoryPanel();
             }
             RefreshAll();
@@ -1136,11 +1147,11 @@ public class BattleScreen : MonoBehaviour
             }
         }
 
-        // 无限模式：本场已胜，自动存档并标记节点通过，保证返回/重开后续玩不会重打已赢的战斗
+        // 无限模式：本场已胜，标记节点通过。自动存档放到选牌完成之后，
+        // 避免在奖励界面退出时出现“节点已通过但奖励没拿到”的状态。
         if (BattleRunState.IsEndless)
         {
             BattleRunState.NodeCleared = true;
-            SaveSystem.AutoSave();
         }
 
         // 通过怪物关卡后，从该角色剩余的 5 张卡里随机抽 3 张供玩家挑选
@@ -1149,7 +1160,7 @@ public class BattleScreen : MonoBehaviour
         RefreshAll();
     }
 
-    /// <summary>无限模式下按当前节点类型加分，并把累计积分同步到排行榜（账号保留历史最高分）。</summary>
+    /// <summary>无限模式下按当前节点类型累加积分；只有整局结束才结算到积分榜。</summary>
     private int AddEndlessScore()
     {
         int gain;
@@ -1161,18 +1172,44 @@ public class BattleScreen : MonoBehaviour
         }
 
         BattleRunState.Score += gain;
-        SubmitScoreToLeaderboard();
         return gain;
     }
 
-    /// <summary>把当前累计积分 + 通关层数写入排行榜，按登录账号保留历史最高分/最多层。</summary>
-    private void SubmitScoreToLeaderboard()
+    /// <summary>闯关模式最终 BOSS 胜利：把 VICTORY 结果放入服务端用时榜上传队列。</summary>
+    private void SubmitTimeRunVictory()
+    {
+        SubmitTimeRunResult("VICTORY", true);
+    }
+
+    /// <summary>把当前闯关计时局的最终结果提交（或持久化后重试），然后清空在线局标识。</summary>
+    private void SubmitTimeRunResult(string result, bool bossDefeated)
+    {
+        string runId = BattleRunState.TimeRunId;
+        if (string.IsNullOrEmpty(runId)) return;
+
+        int floorReached = Mathf.Max(1, BattleRunState.CurrentLayer + 1);
+        ApiClient.Instance.SubmitTimeRunResult(runId, result, floorReached, bossDefeated);
+        ClearTimeRunContext();
+    }
+
+    private static void ClearTimeRunContext()
+    {
+        BattleRunState.TimeRunId = string.Empty;
+        BattleRunState.TimeRunStartedAtMs = 0;
+        BattleRunState.TimeRunSeasonId = string.Empty;
+    }
+
+    /// <summary>
+    /// 无限模式整局结算：只在战败后不再重试、准备退出本局时调用一次。
+    /// 本地离线榜与服务器积分榜都只在“最终分数严格高于历史最高分”时更新。
+    /// </summary>
+    private void SettleEndlessRun()
     {
         string account = PlayerPrefs.GetString(LeaderboardScreen.LastAccountKey, string.Empty);
-        if (string.IsNullOrEmpty(account)) return;
-        // LoopCount 在 BOSS 打完、回满血、ResetForEndlessLoop 之前调用，
-        // 所以此时 LoopCount 就是"已通关层数"（刚打完的这一层算在内）
-        LeaderboardStore.Submit(account, BattleRunState.Score, BattleRunState.LoopCount);
+        int clearedFloors = Mathf.Max(0, BattleRunState.LoopCount - 1);
+        if (!string.IsNullOrEmpty(account))
+            LeaderboardStore.Submit(account, BattleRunState.Score, clearedFloors);
+        ApiClient.Instance.SubmitEndlessFinalScore(BattleRunState.Score);
     }
 
     /// <summary>战斗失败弹窗：选项框背景，提供「再来一次」和「返回主界面」。</summary>
@@ -1260,6 +1297,7 @@ public class BattleScreen : MonoBehaviour
             if (_runEndedByDefeat)
             {
                 // 战败后放弃：本局结束，不再保留续玩记录
+                SettleEndlessRun();
                 SaveSystem.DeleteAutoSave();
             }
             else
@@ -1272,6 +1310,16 @@ public class BattleScreen : MonoBehaviour
                 }
                 SaveSystem.AutoSave();
             }
+        }
+        else if (_runEndedByDefeat)
+        {
+            SubmitTimeRunResult("DEFEAT", false);
+        }
+        else if (!string.IsNullOrEmpty(BattleRunState.TimeRunId))
+        {
+            // 没有最终胜利就离开主流程：结束这条服务端计时局，避免留下永远 RUNNING 的记录。
+            ApiClient.Instance.AbandonTimeRun(BattleRunState.TimeRunId);
+            ClearTimeRunContext();
         }
     }
 
@@ -1300,7 +1348,11 @@ public class BattleScreen : MonoBehaviour
 
         List<CardDefinition> pool = CardDatabase.BuildRewardPool(BattleRunState.Character,
             content.GetCards(BattleRunState.Character));
-        if (pool.Count == 0) return;
+        if (pool.Count == 0)
+        {
+            if (BattleRunState.IsEndless) SaveSystem.AutoSave();
+            return;
+        }
 
         _rewardPicked.Clear();
         _rewardCardImages.Clear();
@@ -1429,6 +1481,8 @@ public class BattleScreen : MonoBehaviour
 
         BattleRunState.Deck.Add(card);
         AppendLog("获得卡牌：" + card.DisplayName);
+
+        if (BattleRunState.IsEndless) SaveSystem.AutoSave();
 
         if (_rewardOverlay != null)
         {

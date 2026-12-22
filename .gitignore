@@ -8,8 +8,8 @@
 UserSettings/
 
 # 打包
-[Bb]uild/
-[Bb]uilds/
+/Build/
+/Builds/
 [Ee]xportedObj/
 
 # VS

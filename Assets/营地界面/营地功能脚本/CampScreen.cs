@@ -171,6 +171,7 @@ public class CampScreen : MonoBehaviour
         if (forgeUpgradeButton != null) forgeUpgradeButton.interactable = false;
         // 锻造已使用：休息按钮变暗且不可点击
         RefreshActionButtons();
+        SaveSystem.AutoSave();
     }
 
     /// <summary>休息：按最大生命的 30% 回复血量，然后关闭选项框。</summary>
@@ -187,6 +188,7 @@ public class CampScreen : MonoBehaviour
         RefreshActionButtons();
 
         CloseRestPanel();
+        SaveSystem.AutoSave();
     }
 
     private void EnsureDeck()

@@ -221,6 +221,8 @@ public class BattleSession
     public static BattleSession RestoreSnapshot(BattleCharacter character, BattleNodeType nodeType,
         EnemyConfig enemyConfig, BattleSnapshot snapshot, List<CardDefinition> deck)
     {
+        if (snapshot == null || snapshot.playerHp <= 0 || snapshot.enemyHp <= 0) return null;
+
         var session = new BattleSession(enemyConfig);
         session.Character = character;
         session.NodeType = nodeType;

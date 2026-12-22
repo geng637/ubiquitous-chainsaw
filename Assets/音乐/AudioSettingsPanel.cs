@@ -304,7 +304,13 @@ public class AudioSettingsPanel : MonoBehaviour
 
     private void Close()
     {
-        _instance = null;
-        Destroy(gameObject);
+        if (_instance == this) Destroy(gameObject);
+    }
+
+    private void OnDestroy()
+    {
+        // Destroy 在帧末才真正销毁对象；这里等对象真正销毁后再清引用，
+        // 避免同一帧其它 Update 把 IsOpen 误判为已关闭而继续处理 Esc。
+        if (_instance == this) _instance = null;
     }
 }

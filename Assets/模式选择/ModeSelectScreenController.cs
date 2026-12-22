@@ -42,6 +42,11 @@ public class ModeSelectScreenController : MonoBehaviour
     /// <summary>右上角排行榜入口：进入独立的排行榜场景。</summary>
     public void OpenLeaderboard()
     {
+        if (!ApiClient.Instance.IsLoggedIn)
+        {
+            LoginScreen.Show();
+            return;
+        }
         SceneJumpController.JumpToScene(LeaderboardSceneName);
     }
 

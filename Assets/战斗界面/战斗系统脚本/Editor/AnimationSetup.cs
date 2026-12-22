@@ -212,6 +212,10 @@ public static class AnimationSetup
         clip.name = $"{prefix}_Idle";
         clip.legacy = false;
         clip.wrapMode = WrapMode.Loop;
+        // Animator 使用 AnimationClipSettings.loopTime 决定是否循环；只设 wrapMode 实际不会循环。
+        AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
+        settings.loopTime = true;
+        AnimationUtility.SetAnimationClipSettings(clip, settings);
         clip.frameRate = 60f;
 
         float duration = 2f;
@@ -409,45 +413,4 @@ public static class AnimationSetup
     }
 }
 
-/// <summary>
-/// Unity编译完成后自动尝试设置动画（只在NormalStage场景打开时生效）
-/// 如果场景还没打开则跳过，等待用户手动点菜单
-/// </summary>
-[InitializeOnLoad]
-public static class AnimationSetupAuto
-{
-    private const string RunKey = "AnimationSetupAuto_RunOnce_v1";
-
-    static AnimationSetupAuto()
-    {
-        // 延迟一帧执行，确保场景已加载
-        EditorApplication.delayCall += () =>
-        {
-            // 播放模式下不做任何编辑器场景修改（MarkSceneDirty/SaveScene 在 Play 模式非法）
-            // 退出播放后由下一次脚本刷新或手动菜单再执行
-            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-
-            // 只跑一次，避免每次重编译都重设
-            if (EditorPrefs.GetBool(RunKey, false)) return;
-
-            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            if (sceneName == "NormalStage")
-            {
-                Debug.Log("[AnimationSetup] 检测到NormalStage场景，自动设置战斗动画...");
-                AnimationSetup.SetupAnimations();
-                EditorPrefs.SetBool(RunKey, true);
-            }
-        };
-    }
-
-    /// <summary>
-    /// 重置标记（如果需要重新生成动画资源）
-    /// </summary>
-    [MenuItem("Tools/Battle/Reset Auto-Set Flag")]
-    public static void ResetFlag()
-    {
-        EditorPrefs.DeleteKey(RunKey);
-        Debug.Log("[AnimationSetup] 已重置自动设置标记，下次打开NormalStage会重新生成");
-    }
-}
 #endif

@@ -89,6 +89,9 @@ public static class SaveLoadUI
             case "Camp":
                 InstallSceneSettingsEntry("营地设置按钮");
                 break;
+            case "ShopScreen":
+                InstallSceneSettingsEntry("商店设置按钮");
+                break;
         }
     }
 
@@ -102,6 +105,12 @@ public static class SaveLoadUI
         _endlessResumePrompted = true;
         // 延迟一帧：等标题页销毁、主菜单 Canvas 露出后再创建续玩面板
         SaveLoadBootstrap.RunNextFrame(() => EndlessResumePrompt.TryShow(null, null));
+    }
+
+    /// <summary>每次登录完成后重新判断一次续玩提示，切换账号时不能被上一个账号的状态吞掉。</summary>
+    public static void ResetResumePromptForSession()
+    {
+        _endlessResumePrompted = false;
     }
 
     public static void ShowSave()
@@ -150,6 +159,10 @@ public static class SaveLoadUI
             Canvas canvas = canvases[i];
             if (canvas == null || !canvas.isRootCanvas) continue;
             if (canvas.renderMode != RenderMode.ScreenSpaceOverlay) continue;
+            // 登录/标题层会在登录完成后的短时间内继续淡出并销毁；
+            // 续玩提示不能挂到它们下面，否则会随登录层一起被销毁。
+            if (canvas.GetComponentInParent<LoginScreen>() != null) continue;
+            if (canvas.GetComponentInParent<TitleGate>() != null) continue;
             if (best == null || canvas.sortingOrder >= best.sortingOrder) best = canvas;
         }
         if (best != null) return best;
@@ -884,6 +897,14 @@ public class MapSettingsPanel : MonoBehaviour
 
     private void BackToMainMenu()
     {
+        // 从地图/营地/商店返回模式选择时，如果闯关计时局还没结束，主动向服务端放弃它。
+        if (!BattleRunState.IsEndless && !string.IsNullOrEmpty(BattleRunState.TimeRunId))
+        {
+            ApiClient.Instance.AbandonTimeRun(BattleRunState.TimeRunId);
+            BattleRunState.TimeRunId = string.Empty;
+            BattleRunState.TimeRunStartedAtMs = 0;
+            BattleRunState.TimeRunSeasonId = string.Empty;
+        }
         // 无限模式返回前自动存档，下次启动可接着玩
         if (BattleRunState.IsEndless && BattleRunState.HasRun)
         {

@@ -38,15 +38,16 @@ namespace UbiquitousChainsaw
             LeaderboardEntry record = data.entries.Find(e => e.playerName == user);
             if (record == null)
             {
+                if (score <= 0) return;
                 data.entries.Add(new LeaderboardEntry(user, score, floorsCleared));
             }
             else
             {
-                bool scoreImproved = score > record.score;
-                bool floorsImproved = floorsCleared > record.floorsCleared;
-                if (!scoreImproved && !floorsImproved) return;
-                if (scoreImproved) record.score = score;
-                if (floorsImproved) record.floorsCleared = floorsCleared;
+                // 积分榜只认整局结束时的最终分数：必须严格高于个人历史最高分才更新，
+                // 同分或更低分不能刷新任何字段（包括层数）。
+                if (score <= record.score) return;
+                record.score = score;
+                record.floorsCleared = floorsCleared;
             }
 
             Save(data);

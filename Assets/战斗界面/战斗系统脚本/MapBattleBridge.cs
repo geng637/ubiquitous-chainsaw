@@ -59,6 +59,10 @@ public class MapBattleBridge : MonoBehaviour
             BattleRunState.VisitedNodeIds.Add(node.Id);
         }
 
+        // 无限模式：进入节点即记录到自动存档；若在战斗/商店/营地中异常退出，
+        // 可从这里重新进入该节点，而不是回滚到上一个地图节点。
+        SaveSystem.AutoSave();
+
         if (node.Type == MapNodeType.Normal)
         {
             EnterBattle(BattleNodeType.Normal);
@@ -95,6 +99,7 @@ public class MapBattleBridge : MonoBehaviour
         BattleRunState.CurrentLayer = MapGenerator.BossLayer;
         BattleRunState.NodeCleared = false;
 
+        SaveSystem.AutoSave();
         EnterBattle(BattleNodeType.Boss);
     }
 

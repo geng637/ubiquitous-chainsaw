@@ -122,6 +122,12 @@ public static class BattleRunState
 
     public static BattleNodeType PendingNode = BattleNodeType.Normal;
     public static int MapSeed;
+    /// <summary>MapSeed 是否来自服务器开局响应；服务器 seed 可以是 0，不能继续只用 0 作空值判断。</summary>
+    public static bool HasServerSeed;
+    /// <summary>闯关模式在 demo1 服务端登记的计时局标识；为空表示当前局不上传用时榜。</summary>
+    public static string TimeRunId = string.Empty;
+    public static long TimeRunStartedAtMs;
+    public static string TimeRunSeasonId = string.Empty;
     public static int CurrentNodeId = -1;
     public static int CurrentLayer = -1;
 
@@ -154,6 +160,10 @@ public static class BattleRunState
         RestUsedThisVisit = false;
         DestroyUsedCount = 0;
         MapSeed = 0;
+        HasServerSeed = false;
+        TimeRunId = string.Empty;
+        TimeRunStartedAtMs = 0;
+        TimeRunSeasonId = string.Empty;
         CurrentNodeId = -1;
         CurrentLayer = -1;
         NodeCleared = true;
@@ -187,7 +197,7 @@ public static class BattleRunState
             return;
         }
 
-        // 卡组可能是商店用临时图标提前建立的，进入战斗后补成正式卡面
+        // 卡组可能是商店用临时图标提前建立的，进入战斗/营地后补成正式卡面
         FillMissingArts(cardArts);
     }
 
@@ -223,6 +233,10 @@ public static class BattleRunState
         LoopCount++;
         Hp = MaxHp;                  // 进入下一轮：血量回满
         MapSeed = 0;                 // 置 0 后 MapScreen 会用随机种子生成新地图
+        HasServerSeed = false;
+        TimeRunId = string.Empty;
+        TimeRunStartedAtMs = 0;
+        TimeRunSeasonId = string.Empty;
         CurrentNodeId = -1;
         CurrentLayer = -1;
         NodeCleared = true;
@@ -231,7 +245,6 @@ public static class BattleRunState
         PendingNode = BattleNodeType.Normal;
         ForgeUsedThisVisit = false;
         RestUsedThisVisit = false;
-        DestroyUsedCount = 0;
         SaveSystem.ClearPendingBattleSnapshot();
     }
 }

@@ -362,7 +362,6 @@ public static class BattleSceneBuilder
 
         content.tiaCards = LoadSprites("Assets/战斗界面/人物/缇亚/缇亚—卡牌/",
             "燃薪.png", "余温.png", "剪芯.png", "微光.png", "暮色.png", "火种.png", "焚灯.png", "破晓.png", "长明.png");
-
         content.yayaCards = LoadSprites("Assets/战斗界面/人物/钥鸦/钥鸦—卡牌/",
             "开锁专家.png", "拖门.png", "挡板.png", "换手.png", "真空.png", "铜心.jpg", "铜锈.png", "静默.png", "齿痕.png");
 

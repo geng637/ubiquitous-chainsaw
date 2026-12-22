@@ -18,7 +18,7 @@ using UnityEngine.UI;
 public static class LeaderboardScreenSetup
 {
     public const string ScenePath = "Assets/Scenes/LeaderboardScreen.unity";
-    private const string BackgroundPath = "Assets/shengyu/排行榜.png";
+    private const string BackgroundPath = "Assets/排行榜/排行榜.png";
     private const string FontPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSansSC-Regular (1) SDF.asset";
 
     private static readonly Color Gold = new Color32(244, 199, 108, 255);
@@ -96,7 +96,7 @@ public static class LeaderboardScreenSetup
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
 
         // 左上角说明
-        CreateText(canvasGo.transform, "页脚说明", "本地榜单 · 记录每个账号的历史最高分", font, 15, new Color(0.56f, 0.65f, 0.71f, 0.85f),
+        CreateText(canvasGo.transform, "页脚说明", "服务端榜单 · 无限模式历史最高分（全角色、全时期）", font, 15, new Color(0.56f, 0.65f, 0.71f, 0.85f),
             TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(56f, -62f), new Vector2(560f, 26f));
 

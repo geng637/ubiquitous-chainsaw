@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using UnityEngine;
 
 /// <summary>存档中的一张卡：只记录卡牌 Id 与是否强化，读档时再按素材还原。</summary>
@@ -17,6 +19,7 @@ public class SaveSlotData
 {
     public int version = 3;
     public long timestamp;
+    public string account;
 
     public int character;
     public int maxHp;
@@ -30,6 +33,10 @@ public class SaveSlotData
     public string sceneName;
 
     public int mapSeed;
+    public bool hasServerSeed;
+    public string timeRunId;
+    public long timeRunStartedAtMs;
+    public string timeRunSeasonId;
     public int currentNodeId = -1;
     public int currentLayer = -1;
     public List<int> visitedNodeIds = new List<int>();
@@ -168,7 +175,17 @@ public static class SaveSystem
         get { return Path.Combine(Application.persistentDataPath, "Saves"); }
     }
 
+    private static string AccountSaveDirectory
+    {
+        get { return Path.Combine(SaveDirectory, "accounts", AccountKey(CurrentAccount)); }
+    }
+
     private static string FilePath(int slot)
+    {
+        return Path.Combine(AccountSaveDirectory, "slot_" + slot + ".json");
+    }
+
+    private static string LegacySlotPath(int slot)
     {
         return Path.Combine(SaveDirectory, "slot_" + slot + ".json");
     }
@@ -181,7 +198,7 @@ public static class SaveSystem
     public static bool HasSave(int slot)
     {
         if (!IsValidSlot(slot)) return false;
-        try { return File.Exists(FilePath(slot)); }
+        try { return Read(slot) != null; }
         catch { return false; }
     }
 
@@ -193,6 +210,12 @@ public static class SaveSystem
         try
         {
             string path = FilePath(slot);
+            bool isLegacy = false;
+            if (!File.Exists(path))
+            {
+                path = LegacySlotPath(slot);
+                isLegacy = true;
+            }
             if (!File.Exists(path)) return null;
 
             string json = File.ReadAllText(path);
@@ -210,6 +233,32 @@ public static class SaveSystem
                 data.nodeCleared = true;
                 data.nodeVisitId = -1;
                 data.battle = null;
+            }
+            if (!IsUsableBattleSnapshot(data.battle))
+            {
+                Debug.LogWarning("[SaveSystem] 存档位 " + slot + " 含有已结束或无效的战斗快照，已拒绝读取。");
+                return null;
+            }
+
+            // 手动槽位也按账号隔离。旧版全局槽没有 account 字段或带旧账号时：
+            // 只有当前账号可以读取/迁移旧全局槽，迁移后旧文件删除，其他账号不可见。
+            if (!string.IsNullOrEmpty(data.account)
+                && !string.Equals(data.account, CurrentAccount, StringComparison.Ordinal)) return null;
+            data.account = CurrentAccount;
+            if (isLegacy)
+            {
+                try
+                {
+                    if (!Directory.Exists(AccountSaveDirectory)) Directory.CreateDirectory(AccountSaveDirectory);
+                    File.WriteAllText(FilePath(slot), JsonUtility.ToJson(data, true));
+                    File.Delete(path);
+                }
+                catch (Exception migrateError)
+                {
+                    // 迁移失败也不能让其他账号继续读旧全局槽：旧文件已带有当前账号标记。
+                    Debug.LogWarning("[SaveSystem] 迁移旧手动存档失败：" + migrateError.Message);
+                    try { File.WriteAllText(path, JsonUtility.ToJson(data, true)); } catch { }
+                }
             }
             return data;
         }
@@ -230,6 +279,13 @@ public static class SaveSystem
             return false;
         }
 
+        BattleScreen activeBattle = UnityEngine.Object.FindObjectOfType<BattleScreen>();
+        if (activeBattle != null && activeBattle.Session != null && activeBattle.Session.BattleEnded)
+        {
+            Debug.LogWarning("[SaveSystem] 战斗已经结束，不能把结算后的战斗写入存档。");
+            return false;
+        }
+
         SaveSlotData data = BuildSaveData();
         if (data == null)
         {
@@ -239,7 +295,7 @@ public static class SaveSystem
 
         try
         {
-            if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
+            if (!Directory.Exists(AccountSaveDirectory)) Directory.CreateDirectory(AccountSaveDirectory);
             string json = JsonUtility.ToJson(data, true);
             File.WriteAllText(FilePath(slot), json);
             Debug.Log("[SaveSystem] 已保存到 " + FilePath(slot));
@@ -259,11 +315,16 @@ public static class SaveSystem
 
         var data = new SaveSlotData();
         data.timestamp = DateTime.UtcNow.Ticks;
+        data.account = CurrentAccount;
         data.character = (int)BattleRunState.Character;
         data.maxHp = BattleRunState.MaxHp;
         data.hp = BattleRunState.Hp;
         data.coins = BattleRunState.Coins;
         data.mapSeed = BattleRunState.MapSeed;
+        data.hasServerSeed = BattleRunState.HasServerSeed;
+        data.timeRunId = BattleRunState.TimeRunId;
+        data.timeRunStartedAtMs = BattleRunState.TimeRunStartedAtMs;
+        data.timeRunSeasonId = BattleRunState.TimeRunSeasonId;
         data.currentNodeId = BattleRunState.CurrentNodeId;
         data.currentLayer = BattleRunState.CurrentLayer;
         data.pendingNode = (int)BattleRunState.PendingNode;
@@ -280,14 +341,15 @@ public static class SaveSystem
 
         // 战斗中保存时，BattleRunState.Hp 还是进场前的值，需要取当前战斗血量
         BattleScreen battle = UnityEngine.Object.FindObjectOfType<BattleScreen>();
-        data.inBattle = battle != null;
-        if (battle != null)
+        bool hasLiveBattle = battle != null && battle.Session != null && !battle.Session.BattleEnded;
+        data.inBattle = hasLiveBattle;
+        if (hasLiveBattle)
         {
             data.hp = battle.CurrentPlayerHp;
             BattleRunState.Hp = data.hp;
 
             // 记下整场战斗的进度（血量、回合、牌堆），读档后重进该节点可以接着打
-            if (battle.Session != null) data.battle = battle.Session.CaptureSnapshot();
+            data.battle = battle.Session.CaptureSnapshot();
         }
         else
         {
@@ -346,6 +408,10 @@ public static class SaveSystem
         BattleRunState.Hp = Mathf.Clamp(data.hp, 0, BattleRunState.MaxHp);
         BattleRunState.Coins = data.coins;
         BattleRunState.MapSeed = data.mapSeed;
+        BattleRunState.HasServerSeed = data.hasServerSeed;
+        BattleRunState.TimeRunId = data.timeRunId ?? string.Empty;
+        BattleRunState.TimeRunStartedAtMs = data.timeRunStartedAtMs;
+        BattleRunState.TimeRunSeasonId = data.timeRunSeasonId ?? string.Empty;
         BattleRunState.CurrentNodeId = data.currentNodeId;
         BattleRunState.CurrentLayer = data.currentLayer;
         BattleRunState.PendingNode = (BattleNodeType)data.pendingNode;
@@ -372,6 +438,20 @@ public static class SaveSystem
             PendingDeck.Add(new SaveCardEntry { id = entry.id, upgraded = entry.upgraded });
         }
         _hasPendingDeck = PendingDeck.Count > 0;
+
+        // 无限模式 BOSS 胜利时已立即写入“BOSS 已通过”的自动存档。
+        // 这类存档读回后直接进入下一轮，避免停留在一张没有后续节点的已清 BOSS 地图。
+        if (BattleRunState.IsEndless && BattleRunState.NodeCleared
+            && BattleRunState.CurrentLayer == MapGenerator.BossLayer)
+        {
+            BattleRunState.ResetForEndlessLoop();
+        }
+    }
+
+    /// <summary>可恢复的战斗快照必须双方都还存活；结束后的快照不能再次触发结算。</summary>
+    private static bool IsUsableBattleSnapshot(BattleSnapshot snapshot)
+    {
+        return snapshot == null || (snapshot.playerHp > 0 && snapshot.enemyHp > 0);
     }
 
     /// <summary>放弃读档留下的待还原卡组（开始新的一局时调用）。</summary>
@@ -388,6 +468,19 @@ public static class SaveSystem
         {
             string path = FilePath(slot);
             if (File.Exists(path)) File.Delete(path);
+            string legacy = LegacySlotPath(slot);
+            if (File.Exists(legacy))
+            {
+                bool ownedByCurrent = true;
+                try
+                {
+                    SaveSlotData old = JsonUtility.FromJson<SaveSlotData>(File.ReadAllText(legacy));
+                    if (old != null && !string.IsNullOrEmpty(old.account)
+                        && !string.Equals(old.account, CurrentAccount, StringComparison.Ordinal)) ownedByCurrent = false;
+                }
+                catch { }
+                if (ownedByCurrent) File.Delete(legacy);
+            }
             Debug.Log("[SaveSystem] 已删除存档位 " + slot);
         }
         catch (Exception e)
@@ -477,8 +570,29 @@ public static class SaveSystem
     {
         get
         {
+            return Path.Combine(SaveDirectory, "autosave_" + AccountKey(CurrentAccount) + ".json");
+        }
+    }
+
+    /// <summary>旧版本直接用清洗后的用户名作文件名；保留它仅用于单向迁移已有玩家的自动存档。</summary>
+    private static string LegacyAutoSavePath
+    {
+        get
+        {
             string safe = SanitizeFileName(CurrentAccount);
             return Path.Combine(SaveDirectory, "autosave_" + safe + ".json");
+        }
+    }
+
+    /// <summary>账号名可能只差大小写或非法字符；用完整 SHA-256 作键，避免 Windows 上落到同一文件。</summary>
+    private static string AccountKey(string account)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(account));
+            var builder = new StringBuilder(hash.Length * 2);
+            for (int i = 0; i < hash.Length; i++) builder.Append(hash[i].ToString("x2"));
+            return builder.ToString();
         }
     }
 
@@ -497,7 +611,7 @@ public static class SaveSystem
     /// <summary>当前登录账号是否存在未完成的无限模式自动存档。</summary>
     public static bool HasAutoSave()
     {
-        try { return File.Exists(AutoSavePath); }
+        try { return PeekAutoSave() != null; }
         catch { return false; }
     }
 
@@ -509,6 +623,12 @@ public static class SaveSystem
         try
         {
             string path = AutoSavePath;
+            bool isLegacy = false;
+            if (!File.Exists(path))
+            {
+                path = LegacyAutoSavePath;
+                isLegacy = true;
+            }
             if (!File.Exists(path)) return null;
 
             string json = File.ReadAllText(path);
@@ -518,6 +638,28 @@ public static class SaveSystem
             if (data == null) return null;
             if (data.visitedNodeIds == null) data.visitedNodeIds = new List<int>();
             if (data.deck == null) data.deck = new List<SaveCardEntry>();
+            if (!IsUsableBattleSnapshot(data.battle)) return null;
+            if (!string.IsNullOrEmpty(data.account)
+                && !string.Equals(data.account, CurrentAccount, StringComparison.Ordinal)) return null;
+
+            // 旧版没有 account 字段且文件名可能碰撞；第一次被当前账号读取时迁移到哈希文件，
+            // 之后即使出现仅大小写不同的另一账号也不会共用同一份进度。
+            if (isLegacy)
+            {
+                data.account = CurrentAccount;
+                try
+                {
+                    if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
+                    File.WriteAllText(AutoSavePath, JsonUtility.ToJson(data, true));
+                    File.Delete(path);
+                }
+                catch (Exception copyError)
+                {
+                    Debug.LogWarning("[SaveSystem] 迁移旧自动存档失败：" + copyError.Message);
+                    // 写入失败也在旧文件里留下所有者，避免下一次被其它账号认领。
+                    try { File.WriteAllText(path, JsonUtility.ToJson(data, true)); } catch { }
+                }
+            }
             return data;
         }
         catch (Exception e)
@@ -548,6 +690,7 @@ public static class SaveSystem
             if (!Directory.Exists(SaveDirectory)) Directory.CreateDirectory(SaveDirectory);
             string json = JsonUtility.ToJson(data, true);
             File.WriteAllText(AutoSavePath, json);
+            TryDeleteLegacyAutoSave();
             Debug.Log("[SaveSystem] 已写入自动存档：" + AutoSavePath
                       + "（第 " + (data.loopCount > 0 ? data.loopCount : 1) + " 轮，积分 " + data.score + "）");
             return true;
@@ -576,12 +719,30 @@ public static class SaveSystem
     {
         try
         {
-            string path = AutoSavePath;
-            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(AutoSavePath)) File.Delete(AutoSavePath);
+            TryDeleteLegacyAutoSave();
         }
         catch (Exception e)
         {
             Debug.LogWarning("[SaveSystem] 删除自动存档失败：" + e.Message);
+        }
+    }
+
+    /// <summary>只清理属于当前账号（或旧版无所有者）的旧文件名自动存档，不能误删另一个账号的。</summary>
+    private static void TryDeleteLegacyAutoSave()
+    {
+        try
+        {
+            string legacy = LegacyAutoSavePath;
+            if (!File.Exists(legacy)) return;
+            SaveSlotData old = JsonUtility.FromJson<SaveSlotData>(File.ReadAllText(legacy));
+            if (old != null && !string.IsNullOrEmpty(old.account)
+                && !string.Equals(old.account, CurrentAccount, StringComparison.Ordinal)) return;
+            File.Delete(legacy);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[SaveSystem] 清理旧自动存档失败：" + e.Message);
         }
     }
 }

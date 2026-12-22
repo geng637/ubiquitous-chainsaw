@@ -24,7 +24,7 @@ public class ShopController : MonoBehaviour
 
     private ShopItemData _selectedShopItem;
     private ShopItemView _selectedView;
-    private string _selectedDeckCardId;
+    private int _selectedDeckIndex = -1;
 
     private Button _destroyBtn;
     private GameObject _deckOverlay;
@@ -137,13 +137,13 @@ public class ShopController : MonoBehaviour
             if (_selectedView != null) _selectedView.SetSelected(true);
 
             _selectedShopItem = null;
-            _selectedDeckCardId = null;
+            _selectedDeckIndex = -1;
             UpdateButtons();
             OpenDeckOverlay();
             return;
         }
 
-        _selectedDeckCardId = null;
+        _selectedDeckIndex = -1;
 
         if (_selectedView != null) _selectedView.SetSelected(false);
         _selectedShopItem = data;
@@ -164,7 +164,7 @@ public class ShopController : MonoBehaviour
     void OnBuy()
     {
         // 选择了牌组里的卡（含第五张“查看牌组”）时，购买按钮无反应
-        if (!string.IsNullOrEmpty(_selectedDeckCardId)) return;
+        if (_selectedDeckIndex >= 0) return;
 
         if (_selectedShopItem == null)
         {
@@ -203,19 +203,25 @@ public class ShopController : MonoBehaviour
         }
         string boughtName = _selectedShopItem.itemName;
 
-        if (_selectedView != null) _selectedView.MarkSold();
+        // 正常路径由 _selectedView 标记；即使视图引用丢失，也通过数据表找到并锁定对应商品，
+        // 避免出现“金币已扣、商品仍能再次购买”的幽灵选中。
+        ShopItemView soldView = _selectedView;
+        if (soldView == null && _selectedShopItem != null)
+            _views.TryGetValue(_selectedShopItem, out soldView);
+        if (soldView != null) soldView.MarkSold();
         _selectedShopItem = null;
         _selectedView = null;
 
         UpdateButtons();
         RefreshCoins();
         ShowTip("购买成功：" + boughtName + "，已加入牌组");
+        SaveSystem.AutoSave();
     }
 
     void OnDestroySelected()
     {
         // 还没选卡时先弹出角色当前牌组，保证点击销毁一定能看到卡组
-        if (string.IsNullOrEmpty(_selectedDeckCardId))
+        if (_selectedDeckIndex < 0)
         {
             OpenDeckOverlay();
 
@@ -236,7 +242,7 @@ public class ShopController : MonoBehaviour
         if (BattleRunState.DestroyUsedCount >= DestroyPrice.Length)
         {
             ShowTip("本局销毁次数已用完（最多 " + DestroyPrice.Length + " 次）");
-            _selectedDeckCardId = null;
+            _selectedDeckIndex = -1;
             UpdateButtons();
             return;
         }
@@ -248,11 +254,13 @@ public class ShopController : MonoBehaviour
             return;
         }
 
-        string cardName = GetCardName(_selectedDeckCardId);
-        int deckIndex = BattleRunState.Deck.FindIndex(c => c != null && c.Id == _selectedDeckCardId);
-        if (deckIndex >= 0)
+        CardDefinition selectedCard = _selectedDeckIndex < BattleRunState.Deck.Count
+            ? BattleRunState.Deck[_selectedDeckIndex]
+            : null;
+        if (selectedCard != null)
         {
-            BattleRunState.Deck.RemoveAt(deckIndex);
+            string cardName = selectedCard.DisplayName;
+            BattleRunState.Deck.RemoveAt(_selectedDeckIndex);
             BattleRunState.Coins -= cost;
             BattleRunState.DestroyUsedCount++;
             RefreshCoins();
@@ -260,11 +268,12 @@ public class ShopController : MonoBehaviour
 
             int left = DestroyPrice.Length - BattleRunState.DestroyUsedCount;
             ShowTip("已销毁：" + cardName + "（-" + cost + " 金币，剩余 " + left + " 次）");
+            SaveSystem.AutoSave();
         }
         else
             ShowTip("牌组中没有这张牌");
 
-        _selectedDeckCardId = null;
+        _selectedDeckIndex = -1;
         UpdateButtons();
     }
 
@@ -421,15 +430,14 @@ public class ShopController : MonoBehaviour
         {
             CardDefinition card = BattleRunState.Deck[i];
             if (card == null) continue;
-            string cardId = card.Id;
-            ShopItemData data = shopItemList.Find(item => item != null && item.itemId == cardId);
-            CreateDeckCard(gridGo.transform, cardId, data);
+            ShopItemData data = shopItemList.Find(item => item != null && item.itemId == card.Id);
+            CreateDeckCard(gridGo.transform, i, card, data);
         }
     }
 
-    void CreateDeckCard(Transform parent, string cardId, ShopItemData data)
+    void CreateDeckCard(Transform parent, int deckIndex, CardDefinition card, ShopItemData data)
     {
-        GameObject go = new GameObject("DeckCard_" + cardId, typeof(RectTransform), typeof(Image), typeof(Button));
+        GameObject go = new GameObject("DeckCard_" + card.Id, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
 
         Image image = go.GetComponent<Image>();
@@ -446,19 +454,26 @@ public class ShopController : MonoBehaviour
 
         Button button = go.GetComponent<Button>();
         button.targetGraphic = image;
-        string id = cardId;
-        button.onClick.AddListener(() => OnDeckCardClicked(id));
+        int index = deckIndex;
+        button.onClick.AddListener(() => OnDeckCardClicked(index));
     }
 
-    void OnDeckCardClicked(string cardId)
+    void OnDeckCardClicked(int deckIndex)
     {
+        if (deckIndex < 0 || deckIndex >= BattleRunState.Deck.Count) return;
         CloseDeckOverlay();
 
         // 第五张「查看牌组」保持选中状态，销毁按钮才能继续响应
+        if (_selectedView != null)
+        {
+            _selectedView.SetSelected(false);
+            _selectedView = null;
+        }
         _selectedShopItem = null;
-        _selectedDeckCardId = cardId;
+        _selectedDeckIndex = deckIndex;
 
-        ShowTip("已选择 " + GetCardName(cardId) + "，点击销毁可从牌组移除");
+        CardDefinition selectedCard = BattleRunState.Deck[deckIndex];
+        ShowTip("已选择 " + selectedCard.DisplayName + "，点击销毁可从牌组移除");
         UpdateButtons();
     }
 
@@ -502,18 +517,14 @@ public class ShopController : MonoBehaviour
     void CloseDeckOverlayAndReset()
     {
         CloseDeckOverlay();
+        _selectedShopItem = null;
+        _selectedDeckIndex = -1;
         if (_selectedView != null)
         {
             _selectedView.SetSelected(false);
             _selectedView = null;
         }
         UpdateButtons();
-    }
-
-    string GetCardName(string cardId)
-    {
-        ShopItemData data = shopItemList.Find(item => item != null && item.itemId == cardId);
-        return data != null ? data.itemName : cardId;
     }
 
     private Image _coinIcon;
