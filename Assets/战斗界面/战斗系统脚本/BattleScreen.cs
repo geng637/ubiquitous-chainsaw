@@ -838,7 +838,6 @@ public class BattleScreen : MonoBehaviour
         if (count == oldCount && count > 0)
         {
             float spread = Mathf.Min(190f, 1450f / Mathf.Max(1, count));
-            bool anyCardChanged = false;
 
             for (int i = 0; i < count; i++)
             {
@@ -848,7 +847,6 @@ public class BattleScreen : MonoBehaviour
                 if (view.Card != card)
                 {
                     // 位置没变但卡牌身份变了（换手/抽牌插到中间）→ 全量刷新这一张
-                    anyCardChanged = true;
                     float t = count <= 1 ? 0f : (i / (float)(count - 1)) * 2f - 1f;
                     float x = (i - (count - 1) * 0.5f) * spread;
                     float y = -26f - Mathf.Abs(t) * 26f;
