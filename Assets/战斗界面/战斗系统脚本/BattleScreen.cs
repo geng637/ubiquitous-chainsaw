@@ -930,9 +930,10 @@ public class BattleScreen : MonoBehaviour
                     view.RefreshPlayable(_session.CanPlay(card));
                     // 增量路径 count 变化会导致 spread 变化，位置/旋转必须同步
                     view.SetBaseRotation(rotation);
-                    var rect = (RectTransform)_handViews[i].transform;
-                    rect.anchoredPosition = new Vector2(x, y);
-                    if (!view.IsHovered) rect.localEulerAngles = new Vector3(0f, 0f, rotation);
+                    // 用 SetBasePosition 同步更新基准位置：避免悬停时重排导致 _basePosition 过期，
+                    // 鼠标移出后牌"跳"到旧位置
+                    view.SetBasePosition(new Vector2(x, y));
+                    if (!view.IsHovered) ((RectTransform)_handViews[i].transform).localEulerAngles = new Vector3(0f, 0f, rotation);
                 }
                 else
                 {

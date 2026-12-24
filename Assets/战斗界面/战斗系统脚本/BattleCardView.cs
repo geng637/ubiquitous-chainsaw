@@ -83,4 +83,14 @@ public class BattleCardView : MonoBehaviour, IPointerEnterHandler, IPointerExitH
             image.color = playable ? Color.white : new Color(0.75f, 0.75f, 0.75f, 1f);
         }
     }
+
+    /// <summary>外部（手牌重排）更新基准位置；若当前正在悬停，保持悬停偏移不闪跳。</summary>
+    public void SetBasePosition(Vector2 position)
+    {
+        _basePosition = position;
+        if (!_hovered && _rect != null)
+        {
+            _rect.anchoredPosition = position;
+        }
+    }
 }
