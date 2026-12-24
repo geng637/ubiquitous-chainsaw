@@ -1125,6 +1125,12 @@ public class BattleScreen : MonoBehaviour
                 // 立即记录 BOSS 已通过、积分与金币；读档恢复时由 SaveSystem 推进到下一轮。
                 BattleRunState.NodeCleared = true;
                 SaveSystem.AutoSave();
+                // 每轮通过就把累计积分提交到排行榜（只在更高分时更新）
+                string acc = PlayerPrefs.GetString(LeaderboardScreen.LastAccountKey, string.Empty);
+                int cleared = Mathf.Max(0, BattleRunState.LoopCount - 1);
+                if (!string.IsNullOrEmpty(acc))
+                    LeaderboardStore.Submit(acc, BattleRunState.Score, cleared);
+                ApiClient.Instance.SubmitEndlessFinalScore(BattleRunState.Score);
                 ShowEndlessLoopPanel();
             }
             else

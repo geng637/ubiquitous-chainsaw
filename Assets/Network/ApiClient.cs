@@ -10,7 +10,7 @@ using UnityEngine.Networking;
 /// </summary>
 public class ApiClient : MonoBehaviour
 {
-    public const string DefaultBaseUrl = "http://127.0.0.1:8080";
+    public const string DefaultBaseUrl = "http://10.159.118.142:8080";
     private const string TokenPref = "network.auth.token";
     private const string BaseUrlPref = "network.baseUrl";
     private const string LastAccountKey = "LastAccount";
@@ -83,6 +83,11 @@ public class ApiClient : MonoBehaviour
             _baseUrl = startupOverride;
             PlayerPrefs.SetString(BaseUrlPref, startupOverride);
             PlayerPrefs.Save();
+        }
+        else
+        {
+            // 不读 PlayerPrefs 缓存的旧地址，直接用默认地址
+            _baseUrl = DefaultBaseUrl;
         }
     }
 
@@ -457,14 +462,16 @@ public class ApiClient : MonoBehaviour
     private IEnumerator Send<T>(string method, string path, string json,
         Action<T> onOk, Action<string> onError, bool useAuth = true)
     {
-        using (UnityWebRequest request = new UnityWebRequest(BaseUrl + path, method))
+        string url = BaseUrl + path;
+        Debug.Log("[ApiClient] " + method + " " + url + (json != null ? " body=" + json : ""));
+        using (UnityWebRequest request = new UnityWebRequest(url, method))
         {
             request.downloadHandler = new DownloadHandlerBuffer();
             request.timeout = 20;
             if (json != null)
             {
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
-                request.SetRequestHeader("Content-Type", "application/json; charset=utf-8");
+                request.SetRequestHeader("Content-Type", "application/json");
             }
             // 登录/注册不携带旧 token：否则过期 JWT 可能在到达登录控制器前就被资源服务器过滤器拒绝。
             if (useAuth && !string.IsNullOrEmpty(Token))
@@ -474,6 +481,7 @@ public class ApiClient : MonoBehaviour
 
             int code = (int)request.responseCode;
             string text = request.downloadHandler != null ? request.downloadHandler.text : string.Empty;
+            Debug.Log("[ApiClient] " + method + " " + url + " -> " + code + " result=" + request.result + " error=" + request.error);
             if (request.result != UnityWebRequest.Result.Success || code < 200 || code >= 300)
             {
                 if (code == 401 && !string.IsNullOrEmpty(Token)) ClearAuth();

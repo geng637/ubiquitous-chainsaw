@@ -939,6 +939,7 @@ public static class EndlessResumePrompt
         // 直接以磁盘存档为准，不依赖 BattleRunState.HasRun：
         // 从游戏返回菜单后 HasRun 仍为 true，但仍应允许从磁盘续玩或重开新局。
         SaveSlotData data = SaveSystem.PeekAutoSave();
+        Debug.Log("[EndlessResumePrompt] PeekAutoSave 返回: " + (data == null ? "null" : "非null, isEndless=" + data.isEndless + ", account=" + data.account));
         if (data == null || !data.isEndless) return false;
 
         Canvas canvas = SaveLoadUI.FindCanvas();
@@ -951,6 +952,7 @@ public static class EndlessResumePrompt
         var go = new GameObject("EndlessResumePanel", typeof(RectTransform));
         go.transform.SetParent(canvas.transform, false);
         go.AddComponent<EndlessResumePanel>().Open(data, onContinue, onRestart);
+        Debug.Log("[EndlessResumePrompt] 续玩面板已弹出");
         return true;
     }
 }
