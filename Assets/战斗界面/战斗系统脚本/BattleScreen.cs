@@ -251,7 +251,16 @@ public class BattleScreen : MonoBehaviour
         if (endTurnButton != null) endTurnButton.onClick.AddListener(OnEndTurnClicked);
         if (settingsButton != null) settingsButton.onClick.AddListener(ToggleSettings);
         if (resultReturnButton != null) resultReturnButton.onClick.AddListener(ReturnToMap);
-        if (settingsReturnButton != null) settingsReturnButton.onClick.AddListener(AbandonBattle);
+        if (settingsReturnButton != null)
+        {
+            settingsReturnButton.onClick.AddListener(AbandonBattle);
+            // 无限模式：按钮文字改成「放弃并返回模式选择」
+            if (BattleRunState.IsEndless)
+            {
+                TextMeshProUGUI label = settingsReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (label != null) label.text = "放弃并返回模式选择";
+            }
+        }
         if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(ToggleSettings);
         if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
         if (drawPileButton != null) drawPileButton.onClick.AddListener(OpenDrawPile);
@@ -1260,7 +1269,7 @@ public class BattleScreen : MonoBehaviour
         CreatePanelButton(frameGo.transform, "再来一次", "再来一次", new Vector2(0f, -30f),
             new Vector2(380f, 92f), new Color(0.55f, 0.34f, 0.14f), RetryBattle, font);
         CreatePanelButton(frameGo.transform, "返回主界面", "返回主界面", new Vector2(0f, -160f),
-            new Vector2(380f, 92f), new Color(0.34f, 0.26f, 0.18f), ReturnToMainMenu, font);
+            new Vector2(380f, 92f), new Color(0.34f, 0.26f, 0.18f), ReturnToModeSelect, font);
 
         panelGo.transform.SetAsLastSibling();
         _defeatPanel = panelGo;
@@ -1755,6 +1764,8 @@ public class BattleScreen : MonoBehaviour
         BattleRunState.Hp = Mathf.Max(1, _session.Player.Hp);
         SaveSystem.PendingBattleSnapshot = _session.CaptureSnapshot();
         BattleRunState.NodeCleared = false;
-        SceneManager.LoadScene("MapScreen");
+        // 无限模式：先自动存档，再返回模式选择界面，下次可续玩
+        if (BattleRunState.IsEndless) SaveSystem.AutoSave();
+        SceneManager.LoadScene("ModeSelectScreen");
     }
 }

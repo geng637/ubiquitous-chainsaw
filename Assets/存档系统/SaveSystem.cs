@@ -451,7 +451,12 @@ public static class SaveSystem
     /// <summary>可恢复的战斗快照必须双方都还存活；结束后的快照不能再次触发结算。</summary>
     private static bool IsUsableBattleSnapshot(BattleSnapshot snapshot)
     {
-        return snapshot == null || (snapshot.playerHp > 0 && snapshot.enemyHp > 0);
+        // null = 不在战斗中，安全
+        // 全0 = 战斗已结束，也安全（不能误判为无效存档）
+        if (snapshot == null) return true;
+        if (snapshot.playerHp == 0 && snapshot.enemyHp == 0) return true;
+        // 非0 = 战斗中中断，需要双方都有血才算有效
+        return snapshot.playerHp > 0 && snapshot.enemyHp > 0;
     }
 
     /// <summary>放弃读档留下的待还原卡组（开始新的一局时调用）。</summary>
