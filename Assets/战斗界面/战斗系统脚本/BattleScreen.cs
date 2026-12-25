@@ -580,6 +580,13 @@ public class BattleScreen : MonoBehaviour
     {
         if (_session == null) return;
 
+        // Esc 键：无论面板是否打开，都弹出/关闭暂停面板（最先判断，避免被下面的 return 拦截）
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            ToggleSettings();
+            return;
+        }
+
         // 牌堆面板打开时屏蔽快捷键，避免查看卡组时误出牌或结束回合
         if (pilePanel != null && pilePanel.activeSelf) return;
 
@@ -588,13 +595,6 @@ public class BattleScreen : MonoBehaviour
         if (AudioSettingsPanel.IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Space)) OnEndTurnClicked();
-
-        // Esc 键：弹出/关闭暂停面板
-        if (Input.GetKeyDown(KeyCode.Escape))
-        {
-            ToggleSettings();
-            return;
-        }
 
         for (int i = 0; i < 9; i++)
         {

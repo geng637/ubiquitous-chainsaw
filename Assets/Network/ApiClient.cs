@@ -4,13 +4,14 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UI;
 
 /// <summary>
 /// demo1 服务端的 HTTP 客户端：负责 JWT、JSON 请求、错误解析，以及离线时待提交结果的持久化重试。
 /// </summary>
 public class ApiClient : MonoBehaviour
 {
-    public const string DefaultBaseUrl = "http://10.159.118.142:8080";
+    public const string DefaultBaseUrl = "http://10.208.81.166:8080";
     private const string TokenPref = "network.auth.token";
     private const string BaseUrlPref = "network.baseUrl";
     private const string LastAccountKey = "LastAccount";
@@ -89,6 +90,130 @@ public class ApiClient : MonoBehaviour
             // 不读 PlayerPrefs 缓存的旧地址，直接用默认地址
             _baseUrl = DefaultBaseUrl;
         }
+    }
+
+    private GameObject _globalPausePanel;
+
+    private void Update()
+    {
+        // 全局 Esc 键：任何界面按下都弹出暂停面板（继续 / 退出）
+        if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (_globalPausePanel != null)
+            {
+                Destroy(_globalPausePanel);
+                _globalPausePanel = null;
+                return;
+            }
+            ShowGlobalPausePanel();
+        }
+    }
+
+    private void ShowGlobalPausePanel()
+    {
+        // 找或建 Canvas
+        var existingCanvas = FindObjectOfType<Canvas>();
+        GameObject canvasObj;
+        Canvas canvas;
+        if (existingCanvas != null)
+        {
+            canvasObj = existingCanvas.gameObject;
+            canvas = existingCanvas;
+        }
+        else
+        {
+            canvasObj = new GameObject("[GlobalCanvas]");
+            canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasObj.AddComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasObj.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+        }
+
+        var panel = new GameObject("GlobalPausePanel");
+        _globalPausePanel = panel;
+        panel.transform.SetParent(canvasObj.transform, false);
+
+        var rect = panel.AddComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.sizeDelta = Vector2.zero;
+
+        // 半透明黑色背景
+        var bg = panel.AddComponent<UnityEngine.UI.Image>();
+        bg.color = new Color(0, 0, 0, 0.75f);
+
+        // 面板本体
+        var box = new GameObject("Box");
+        box.transform.SetParent(panel.transform, false);
+        var boxRect = box.AddComponent<RectTransform>();
+        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+        boxRect.sizeDelta = new Vector2(520, 420);
+        boxRect.anchoredPosition = Vector2.zero;
+        var boxImg = box.AddComponent<UnityEngine.UI.Image>();
+        boxImg.color = new Color(0.12f, 0.12f, 0.16f, 0.98f);
+
+        // 标题
+        var titleObj = new GameObject("Title");
+        titleObj.transform.SetParent(box.transform, false);
+        var titleRect = titleObj.AddComponent<RectTransform>();
+        titleRect.anchorMin = new Vector2(0.5f, 1f);
+        titleRect.anchorMax = new Vector2(0.5f, 1f);
+        titleRect.sizeDelta = new Vector2(400, 100);
+        titleRect.anchoredPosition = new Vector2(0, -50);
+        var titleText = titleObj.AddComponent<TMPro.TextMeshProUGUI>();
+        titleText.text = "游戏暂停";
+        titleText.fontSize = 48;
+        titleText.alignment = TMPro.TextAlignmentOptions.Center;
+        titleText.color = Color.white;
+
+        // 继续按钮（面板中心偏上）
+        var contBtn = CreateButton(box.transform, "继续", new Vector2(0, 30), new Vector2(320, 80), new Color(0.2f, 0.5f, 0.3f, 1f));
+        contBtn.onClick.AddListener(() =>
+        {
+            Destroy(_globalPausePanel);
+            _globalPausePanel = null;
+        });
+
+        // 退出按钮（面板中心偏下）
+        var quitBtn = CreateButton(box.transform, "退出", new Vector2(0, -90), new Vector2(320, 80), new Color(0.6f, 0.2f, 0.2f, 1f));
+        quitBtn.onClick.AddListener(() =>
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        });
+    }
+
+    private static Button CreateButton(Transform parent, string text, Vector2 anchoredPos, Vector2 size, Color color)
+    {
+        var btnObj = new GameObject("Btn_" + text);
+        btnObj.transform.SetParent(parent, false);
+        var btnRect = btnObj.AddComponent<RectTransform>();
+        btnRect.anchorMin = new Vector2(0.5f, 0.5f);
+        btnRect.anchorMax = new Vector2(0.5f, 0.5f);
+        btnRect.sizeDelta = size;
+        btnRect.anchoredPosition = anchoredPos;
+        var img = btnObj.AddComponent<UnityEngine.UI.Image>();
+        img.color = color;
+        var btn = btnObj.AddComponent<Button>();
+
+        var labelObj = new GameObject("Label");
+        labelObj.transform.SetParent(btnObj.transform, false);
+        var labelRect = labelObj.AddComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.sizeDelta = Vector2.zero;
+        var label = labelObj.AddComponent<TMPro.TextMeshProUGUI>();
+        label.text = text;
+        label.fontSize = 28;
+        label.alignment = TMPro.TextAlignmentOptions.Center;
+        label.color = Color.white;
+        return btn;
     }
 
     /// <summary>
