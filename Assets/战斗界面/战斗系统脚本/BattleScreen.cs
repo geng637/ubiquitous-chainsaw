@@ -253,13 +253,10 @@ public class BattleScreen : MonoBehaviour
         if (resultReturnButton != null) resultReturnButton.onClick.AddListener(ReturnToMap);
         if (settingsReturnButton != null)
         {
-            settingsReturnButton.onClick.AddListener(AbandonBattle);
-            // 无限模式：按钮文字改成「放弃并返回模式选择」
-            if (BattleRunState.IsEndless)
-            {
-                TextMeshProUGUI label = settingsReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
-                if (label != null) label.text = "放弃并返回模式选择";
-            }
+            settingsReturnButton.onClick.AddListener(QuitGame);
+            // 按钮文字改成「退出」
+            TextMeshProUGUI label = settingsReturnButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null) label.text = "退出";
         }
         if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(ToggleSettings);
         if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
@@ -591,6 +588,13 @@ public class BattleScreen : MonoBehaviour
         if (AudioSettingsPanel.IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Space)) OnEndTurnClicked();
+
+        // Esc 键：弹出/关闭暂停面板
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            ToggleSettings();
+            return;
+        }
 
         for (int i = 0; i < 9; i++)
         {
@@ -1747,6 +1751,24 @@ public class BattleScreen : MonoBehaviour
         _session = null; // 战斗已结束：清空会话，避免 AutoSave 用残余血量覆盖刚回满的生命
         SaveSystem.AutoSave(); // 存下下一轮的起点，返回后也能从这一轮继续
         SceneManager.LoadScene("MapScreen");
+    }
+
+    /// <summary>退出按钮：先自动存档（无限模式），再直接关闭游戏。</summary>
+    private void QuitGame()
+    {
+        // 战斗进行中：先保存战斗快照，再自动存档
+        if (_session != null && !_session.BattleEnded)
+        {
+            BattleRunState.Hp = Mathf.Max(1, _session.Player.Hp);
+            SaveSystem.PendingBattleSnapshot = _session.CaptureSnapshot();
+            BattleRunState.NodeCleared = false;
+        }
+        if (BattleRunState.IsEndless) SaveSystem.AutoSave();
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     /// <summary>
