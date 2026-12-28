@@ -989,7 +989,7 @@ public class EndlessResumePanel : MonoBehaviour
         panelRt.anchorMax = new Vector2(0.5f, 0.5f);
         panelRt.pivot = new Vector2(0.5f, 0.5f);
         panelRt.anchoredPosition = Vector2.zero;
-        panelRt.sizeDelta = new Vector2(600f, 620f);
+        panelRt.sizeDelta = new Vector2(600f, 720f);
 
         Image panelImage = panelGo.GetComponent<Image>();
         panelImage.color = new Color(0.16f, 0.11f, 0.07f, 0.98f);
@@ -1024,8 +1024,12 @@ public class EndlessResumePanel : MonoBehaviour
         PlaceButton(continueBtn, -135f, 260f, 66f);
         continueBtn.onClick.AddListener(OnContinue);
 
+        Button cancelBtn = SaveLoadUI.CreateStyledButton(panelGo.transform, "CancelBtn", "取消");
+        PlaceButton(cancelBtn, -225f, 260f, 66f);
+        cancelBtn.onClick.AddListener(OnCancel);
+
         Button restartBtn = SaveLoadUI.CreateStyledButton(panelGo.transform, "RestartBtn", "重新开始");
-        PlaceButton(restartBtn, -225f, 260f, 66f);
+        PlaceButton(restartBtn, -315f, 260f, 66f);
         restartBtn.onClick.AddListener(OnRestart);
     }
 
@@ -1047,6 +1051,12 @@ public class EndlessResumePanel : MonoBehaviour
         // 默认行为（主菜单 / 重启路径）：读档并进入地图
         SaveSystem.LoadAutoSave();
         UnityEngine.SceneManagement.SceneManager.LoadScene("MapScreen");
+    }
+
+    private void OnCancel()
+    {
+        // 取消：只关掉面板，不动存档也不跳转，留在模式选择界面
+        Destroy(gameObject);
     }
 
     private void OnRestart()

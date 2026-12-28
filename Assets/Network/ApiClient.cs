@@ -153,7 +153,10 @@ public class ApiClient : MonoBehaviour
         boxRect.sizeDelta = new Vector2(520, 420);
         boxRect.anchoredPosition = Vector2.zero;
         var boxImg = box.AddComponent<UnityEngine.UI.Image>();
-        boxImg.color = new Color(0.12f, 0.12f, 0.16f, 0.98f);
+        boxImg.color = new Color(0.16f, 0.11f, 0.07f, 0.98f);
+        var boxOutline = box.AddComponent<UnityEngine.UI.Outline>();
+        boxOutline.effectColor = new Color(0.80f, 0.64f, 0.34f, 0.9f);
+        boxOutline.effectDistance = new Vector2(3f, -3f);
 
         // 标题
         var titleObj = new GameObject("Title");
@@ -167,10 +170,10 @@ public class ApiClient : MonoBehaviour
         titleText.text = "游戏暂停";
         titleText.fontSize = 48;
         titleText.alignment = TMPro.TextAlignmentOptions.Center;
-        titleText.color = Color.white;
+        titleText.color = new Color(0.92f, 0.78f, 0.46f);
 
         // 继续按钮（面板中心偏上）
-        var contBtn = CreateButton(box.transform, "继续", new Vector2(0, 30), new Vector2(320, 80), new Color(0.2f, 0.5f, 0.3f, 1f));
+        var contBtn = CreateButton(box.transform, "继续", new Vector2(0, 30), new Vector2(320, 80), new Color(0.45f, 0.30f, 0.16f, 1f));
         contBtn.onClick.AddListener(() =>
         {
             Destroy(_globalPausePanel);
@@ -178,7 +181,7 @@ public class ApiClient : MonoBehaviour
         });
 
         // 退出按钮（面板中心偏下）
-        var quitBtn = CreateButton(box.transform, "退出", new Vector2(0, -90), new Vector2(320, 80), new Color(0.6f, 0.2f, 0.2f, 1f));
+        var quitBtn = CreateButton(box.transform, "退出", new Vector2(0, -90), new Vector2(320, 80), new Color(0.45f, 0.30f, 0.16f, 1f));
         quitBtn.onClick.AddListener(() =>
         {
 #if UNITY_EDITOR
@@ -212,7 +215,7 @@ public class ApiClient : MonoBehaviour
         label.text = text;
         label.fontSize = 28;
         label.alignment = TMPro.TextAlignmentOptions.Center;
-        label.color = Color.white;
+        label.color = new Color(0.95f, 0.90f, 0.80f);
         return btn;
     }
 
