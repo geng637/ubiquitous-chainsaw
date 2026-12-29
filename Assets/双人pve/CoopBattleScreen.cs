@@ -13,7 +13,7 @@ using UnityEngine.UI;
 /// - 卡牌复用 BattleCardView（240x360 扇形排布、悬停放大、卡面自带费用/名称，不额外叠加文字）；
 /// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
 /// - 两名玩家血条上下排布都显示（血量/能量/格挡），手牌只显示本机玩家（由 BattleRunState.Character 决定）；
-/// - 胜利后可选择「继续（进入下一轮，怪物更强）」或「结束（返回模式选择）」。
+/// - 胜利后结束页提供「继续」（重新开始下一关，怪物更强）与「返回」（回到模式选择界面）两个按钮。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
 {
@@ -493,21 +493,25 @@ public class CoopBattleScreen : MonoBehaviour
         title.rectTransform.anchoredPosition = new Vector2(0f, 110f);
         _resultTitle = title;
 
-        // 胜利时显示「继续（下一轮）」与「结束」，失败时只显示「结束」
-        _continueBtn = CreateButton(panel.transform, "继续按钮", "继续（下一轮）", Vector2.zero,
-            new Vector2(-200f, -70f), new Vector2(340f, 90f), new Color(0.24f, 0.5f, 0.28f, 1f));
+        // 结束页两个按钮：左边「继续」重新开始下一关，右边「返回」回到模式选择界面
+        _continueBtn = CreateButton(panel.transform, "继续按钮", "继续", Vector2.zero,
+            new Vector2(-210f, -80f), new Vector2(360f, 96f), new Color(0.24f, 0.5f, 0.28f, 1f));
         _continueBtn.onClick.AddListener(RequestContinueNextRound);
 
-        _endBtn = CreateButton(panel.transform, "结束按钮", "结束", Vector2.zero,
-            new Vector2(200f, -70f), new Vector2(340f, 90f), new Color(0.45f, 0.3f, 0.16f, 1f));
-        _endBtn.onClick.AddListener(() =>
-        {
-            BattleRunState.CoopMode = false;
-            SceneManager.LoadScene("ModeSelectScreen");
-        });
+        _endBtn = CreateButton(panel.transform, "返回按钮", "返回", Vector2.zero,
+            new Vector2(210f, -80f), new Vector2(360f, 96f), new Color(0.45f, 0.3f, 0.16f, 1f));
+        _endBtn.onClick.AddListener(ReturnToModeSelect);
 
         panel.SetActive(false);
         return panel;
+    }
+
+    /// <summary>结束页点「返回」：清理联机状态并回到模式选择界面。</summary>
+    private void ReturnToModeSelect()
+    {
+        BattleRunState.CoopMode = false;
+        BattleRunState.CoopRoomId = string.Empty;
+        SceneManager.LoadScene(ModeSelectScreenController.SceneName);
     }
 
     private static string FirstNonEmpty(params string[] values)
@@ -651,12 +655,12 @@ public class CoopBattleScreen : MonoBehaviour
         _resultTitle.text = victory ? ("第 " + _round + " 轮 · 战斗胜利！") : "双人合作 · 战斗失败";
         _resultTitle.color = victory ? new Color(0.95f, 0.82f, 0.35f) : new Color(0.86f, 0.3f, 0.26f);
 
-        // 胜利显示「继续/结束」两按钮；失败只显示居中的「结束」
+        // 胜利显示「继续 / 返回」两个按钮；失败只显示居中的「返回」
         if (_continueBtn != null) _continueBtn.gameObject.SetActive(victory);
         if (_endBtn != null)
         {
             _endBtn.gameObject.SetActive(true);
-            _endBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(victory ? 200f : 0f, -70f);
+            _endBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(victory ? 210f : 0f, -80f);
         }
         RefreshAll();
     }
