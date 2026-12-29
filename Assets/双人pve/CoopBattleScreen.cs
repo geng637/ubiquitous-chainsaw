@@ -113,7 +113,6 @@ public class CoopBattleScreen : MonoBehaviour
         var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
             new Vector2(210f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
-        p1Art.rectTransform.SetAsFirstSibling();
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
         var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
