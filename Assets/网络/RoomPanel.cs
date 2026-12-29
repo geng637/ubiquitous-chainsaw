@@ -33,7 +33,6 @@ public class RoomPanel : MonoBehaviour
 
     private TextMeshProUGUI _statusText;
     private TMP_InputField _joinInput;
-    private Button _startBtn;
 
     private void BuildUI()
     {
@@ -89,15 +88,6 @@ public class RoomPanel : MonoBehaviour
         var joinBtn = CreateButton(box.transform, "JoinBtn", "加入房间", new Vector2(0, -160), new Color(0.45f, 0.30f, 0.16f, 1f));
         joinBtn.onClick.AddListener(OnJoinRoom);
 
-        // 开始选人按钮（好友加入后手动点，默认禁用）
-        var startBtn = CreateButton(box.transform, "StartBtn", "好友已加入，开始选人", new Vector2(0, -250), new Color(0.2f, 0.5f, 0.3f, 1f));
-        startBtn.interactable = false; // 默认禁用
-        startBtn.onClick.AddListener(() =>
-        {
-            Destroy(gameObject);
-            UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
-        });
-        _startBtn = startBtn;
     }
 
     private void OnCreateRoom()
@@ -147,8 +137,8 @@ public class RoomPanel : MonoBehaviour
             if (joined)
             {
                 _statusText.text = "好友已加入！请选择角色...";
-                if (_startBtn != null) _startBtn.interactable = true;
-                Debug.Log("[RoomPanel] 检测到好友加入，跳到选人界面");
+                Debug.Log("[RoomPanel] 检测到好友加入，跳到双人合作战斗");
+                BattleRunState.CoopMode = true;
                 yield return new WaitForSeconds(1.5f);
                 Destroy(gameObject);
                 UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
@@ -186,6 +176,7 @@ public class RoomPanel : MonoBehaviour
 
     private System.Collections.IEnumerator JoinAndGoToSelect()
     {
+        BattleRunState.CoopMode = true;
         yield return new WaitForSeconds(1.5f);
         Destroy(gameObject);
         UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");

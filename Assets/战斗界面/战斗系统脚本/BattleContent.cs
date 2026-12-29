@@ -96,6 +96,10 @@ public static class BattleRunState
 {
     public static bool HasRun;
 
+    /// <summary>当前是否处于双人合作 PVE 战斗（缇亚 + 钥鸦 vs 1 怪物）。
+    /// 由联机房间/双人 PVE 入口置位，单人闯关/无限模式开始时清零。</summary>
+    public static bool CoopMode;
+
     /// <summary>本局是否为无限模式：击败 BOSS 后不结束，而是重置地图继续下一轮，直到玩家主动返回。</summary>
     public static bool IsEndless;
 
@@ -147,6 +151,7 @@ public static class BattleRunState
         // 开始新局：放弃上一局（含无限模式自动存档）的续玩记录，避免新旧进度混淆
         SaveSystem.DeleteAutoSave();
 
+        CoopMode = false;
         HasRun = true;
         LoopCount = 1;
         Score = 0;

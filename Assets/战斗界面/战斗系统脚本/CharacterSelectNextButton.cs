@@ -64,6 +64,15 @@ public class CharacterSelectNextButton : MonoBehaviour
             return;
         }
 
+        // 联机房间模式：两人选完角色后直接进入 2 玩家 vs 1 怪物战斗（跳过单人计时对局与地图）
+        if (BattleRunState.CoopMode)
+        {
+            BattleRunState.Character = selectedCharacter;
+            Debug.Log("[CharacterSelectNextButton] 双人合作模式：进入 2v1 战斗，房主角色=" + charName);
+            SceneManager.LoadScene("NormalStage");
+            return;
+        }
+
         if (!ApiClient.Instance.IsLoggedIn)
         {
             ShowStatus("请先登录服务器账号");

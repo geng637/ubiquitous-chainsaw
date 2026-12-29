@@ -111,6 +111,14 @@ public class BattleScreen : MonoBehaviour
             return;
         }
 
+        // 双人合作 PVE：由 CoopBattleScreen 接管，渲染 2 玩家 vs 1 怪物战斗
+        if (BattleRunState.CoopMode)
+        {
+            Debug.Log("[BattleScreen] 双人合作模式，启动 2v1 战斗界面");
+            CoopBattleScreen.StartCoopBattle(content);
+            return;
+        }
+
         BattleRunState.EnsureRun();
         BattleRunState.EnsureDeck(
             content.GetCards(BattleRunState.Character),

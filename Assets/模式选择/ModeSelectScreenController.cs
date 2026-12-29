@@ -75,16 +75,18 @@ public class ModeSelectScreenController : MonoBehaviour
         SceneJumpController.JumpToScene(SceneName);
     }
 
-    /// <summary>双人 PVE 选人完成后点「开始」：进入双人 PVE 战斗场景。</summary>
+    /// <summary>双人 PVE 选人完成后点「开始」：进入双人 2v1 战斗场景。</summary>
     public void StartPveBattle()
     {
-        Debug.Log("[双人PVE] 进入战斗");
-        // 暂时复用 NormalStage 战斗场景作为双人 PVE 的战斗入口
+        Debug.Log("[双人PVE] 进入 2v1 战斗");
+        BattleRunState.CoopMode = true;
+        // 复用 NormalStage 战斗场景，由 CoopBattleScreen 接管渲染 2 玩家 vs 1 怪物
         SceneJumpController.JumpToScene("NormalStage");
     }
 
     private void SelectMode(string mode)
     {
+        BattleRunState.CoopMode = false;
         Debug.Log("[ModeSelect] 选择模式：" + mode);
         // 记录本局玩法：选「无限」时击败 BOSS 后不结束，而是重置地图继续下一轮。
         BattleRunState.IsEndless = mode == "无限";
