@@ -99,6 +99,8 @@ public static class BattleRunState
     /// <summary>当前是否处于双人合作 PVE 战斗（缇亚 + 钥鸦 vs 1 怪物）。
     /// 由联机房间/双人 PVE 入口置位，单人闯关/无限模式开始时清零。</summary>
     public static bool CoopMode;
+    /// <summary>联机双人房间的房间号，用于选人互斥与状态轮询。</summary>
+    public static string CoopRoomId = string.Empty;
 
     /// <summary>本局是否为无限模式：击败 BOSS 后不结束，而是重置地图继续下一轮，直到玩家主动返回。</summary>
     public static bool IsEndless;
@@ -152,6 +154,7 @@ public static class BattleRunState
         SaveSystem.DeleteAutoSave();
 
         CoopMode = false;
+        CoopRoomId = string.Empty;
         HasRun = true;
         LoopCount = 1;
         Score = 0;

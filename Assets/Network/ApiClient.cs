@@ -746,4 +746,23 @@ public class ApiClient : MonoBehaviour
         StartCoroutine(Send<EmptyResponse>("POST", "/api/room/action", json,
             _ => onOk(), onError));
     }
+
+    [Serializable]
+    public class SelectCharacterResponse
+    {
+        public bool success;
+        public string message;
+    }
+
+    /// <summary>确认联机房间中本机选择的角色（character 用 "Tia" / "YaYa"）</summary>
+    public void SelectCharacter(string roomId, string character, Action onOk, Action<string> onError)
+    {
+        string json = "{\"roomId\":\"" + roomId + "\",\"character\":\"" + character + "\"}";
+        StartCoroutine(Send<SelectCharacterResponse>("POST", "/api/room/select-character", json,
+            r =>
+            {
+                if (r != null && r.success) onOk();
+                else if (onError != null) onError(r == null ? "选择角色失败" : (r.message ?? "选择角色失败"));
+            }, onError));
+    }
 }

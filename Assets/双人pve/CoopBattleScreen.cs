@@ -108,16 +108,16 @@ public class CoopBattleScreen : MonoBehaviour
         RuntimeAnimatorController charCtrl = FindController("角色立绘");
         RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘（左侧错开站位，脚底贴地 y=120，与其他模式一致）
-        // 缇亚靠前偏左、钥鸦稍靠后偏右，横向与纵深都错开，避免立绘重叠
+        // 两名玩家立绘（左侧完全错开站位，脚底贴地 y=120，与其他模式一致）
+        // 缇亚靠左、钥鸦靠右且略小（显得稍靠后），横向完全拉开，互不重叠
         var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(210f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
+            new Vector2(200f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
         var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(690f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
+            new Vector2(740f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
         // 怪物立绘（右侧，脚底贴地）
@@ -128,8 +128,9 @@ public class CoopBattleScreen : MonoBehaviour
         _enemyAnimator = AttachAnimator(enemyArt.gameObject, monsterCtrl);
 
         // 只显示本机玩家自己的血条 / 名字 / 能量 / 格挡（队友信息全部隐藏）
-        float myX = _localPlayerIndex == 0 ? 210f : 690f;
-        string myName = _localPlayerIndex == 0 ? "玩家1 · 缇亚" : "玩家2 · 钥鸦";
+        // 两名玩家血条固定在屏幕同一位置，不随所选角色左右变化
+        float myX = 280f;
+        string myName = _localPlayerIndex == 0 ? "缇亚" : "钥鸦";
         var myBar = CreateHpBar(root, "己方血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(myX, -60f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
         CreateLabel(myBar.rectTransform, "己方名", myName, new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,

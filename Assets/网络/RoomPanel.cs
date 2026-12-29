@@ -95,6 +95,7 @@ public class RoomPanel : MonoBehaviour
         _statusText.text = "正在创建房间...";
         ApiClient.Instance.CreateRoom(roomId =>
         {
+            BattleRunState.CoopRoomId = roomId;
             _statusText.text = "房间号: " + roomId + "\n等待好友加入...";
             // 开始轮询房间状态
             StartCoroutine(PollRoomState(roomId));
@@ -160,7 +161,8 @@ public class RoomPanel : MonoBehaviour
         {
             if (resp.success)
             {
-                _statusText.text = "已加入 " + resp.player2Name + " 的房间\n请选择角色...";
+                BattleRunState.CoopRoomId = roomId;
+                _statusText.text = "已加入房间 " + roomId + "\n请选择角色...";
                 // 1.5 秒后跳到选人界面
                 StartCoroutine(JoinAndGoToSelect());
             }

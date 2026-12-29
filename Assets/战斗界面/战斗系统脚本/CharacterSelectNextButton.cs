@@ -18,6 +18,116 @@ public class CharacterSelectNextButton : MonoBehaviour
 
     private bool _starting;
     private TMP_Text _statusText;
+    private string _opponentCharacter; // 队友已确认的角色："Tia" / "YaYa"
+
+    private void Start()
+    {
+        if (!BattleRunState.CoopMode) return;
+
+        // 联机合作模式：把「下一步」按钮标成「确定」，并开始轮询队友已选角色
+        var label = GetComponentInChildren<TMP_Text>(true);
+        if (label != null && label.text.Contains("下一步"))
+        {
+            label.text = "确定";
+        }
+        else
+        {
+            // 原按钮是图片按钮（文字烘焙在贴图里），叠加一个清晰的「确定」标签
+            var go = new GameObject("确定标签", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            go.transform.SetParent(transform, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            var tmp = go.GetComponent<TextMeshProUGUI>();
+            TMP_Text source = FindObjectOfType<TMP_Text>(true);
+            if (source != null && source.font != null) tmp.font = source.font;
+            tmp.text = "确定";
+            tmp.fontSize = 30f;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = new Color(0.98f, 0.88f, 0.55f);
+            tmp.raycastTarget = false;
+        }
+
+        if (!string.IsNullOrEmpty(BattleRunState.CoopRoomId))
+            StartCoroutine(PollCoopRoomRoutine());
+    }
+
+    /// <summary>轮询房间状态，若队友已确认角色则禁用对应卡片，实现两人不能选同一角色。</summary>
+    private IEnumerator PollCoopRoomRoutine()
+    {
+        yield return new WaitForSeconds(0.2f);
+        while (true)
+        {
+            bool got = false;
+            string opp = null;
+            ApiClient.Instance.GetRoomState(BattleRunState.CoopRoomId, state =>
+            {
+                got = true;
+                opp = ExtractOpponentCharacter(state);
+            }, err => { got = true; });
+            yield return new WaitUntil(() => got);
+            ApplyOpponentCharacter(opp);
+            yield return new WaitForSeconds(1.5f);
+        }
+    }
+
+    /// <summary>从房间状态中找出队友（非本机用户）已确认的角色。</summary>
+    private string ExtractOpponentCharacter(ApiClient.RoomState state)
+    {
+        if (state == null) return null;
+        long myId = ApiClient.Instance.CurrentUser != null ? ApiClient.Instance.CurrentUser.id : -1;
+        if (state.players != null)
+        {
+            foreach (var p in state.players)
+            {
+                if (p == null) continue;
+                if (myId > 0 && p.userId == myId) continue;
+                if (!string.IsNullOrEmpty(p.character)) return p.character;
+            }
+        }
+        // 兜底：按 hostId 判断本机是 p1 还是 p2，取对方角色字段
+        if (!string.IsNullOrEmpty(state.p1Character) || !string.IsNullOrEmpty(state.p2Character))
+        {
+            bool iAmHost = myId > 0 && state.hostId == myId;
+            string oppChar = iAmHost ? state.p2Character : state.p1Character;
+            if (!string.IsNullOrEmpty(oppChar)) return oppChar;
+        }
+        return null;
+    }
+
+    /// <summary>根据队友已选角色禁用对应卡片；若本机当前撞车则自动切到另一角色。</summary>
+    private void ApplyOpponentCharacter(string opp)
+    {
+        _opponentCharacter = opp;
+        if (switcher == null) switcher = FindObjectOfType<CharacterSelectSwitcher>();
+        if (switcher == null || switcher.categories == null) return;
+
+        // 下标：0=女生(钥鸦 YaYa)，1=男生(缇亚 Tia)，2=未知(不可选)
+        int takenIndex = -1;
+        if (opp == "YaYa") takenIndex = 0;
+        else if (opp == "Tia") takenIndex = 1;
+
+        for (int i = 0; i < switcher.categories.Length; i++)
+        {
+            var c = switcher.categories[i];
+            if (c == null || c.selectButton == null) continue;
+            c.selectButton.interactable = (i != 2) && (i != takenIndex);
+        }
+
+        string takenName = opp == "Tia" ? "缇亚" : (opp == "YaYa" ? "钥鸦" : null);
+        if (takenIndex >= 0 && switcher.CurrentIndex == takenIndex)
+        {
+            int alt = takenIndex == 0 ? 1 : 0;
+            switcher.Select(alt);
+            ShowStatus("队友已选 " + takenName + "，你只能选 " + (alt == 0 ? "钥鸦" : "缇亚"));
+        }
+        else if (takenName != null)
+        {
+            ShowStatus("队友已选 " + takenName);
+        }
+    }
 
     public void GoNext()
     {
@@ -64,12 +174,10 @@ public class CharacterSelectNextButton : MonoBehaviour
             return;
         }
 
-        // 联机房间模式：两人选完角色后直接进入 2 玩家 vs 1 怪物战斗（跳过单人计时对局与地图）
+        // 联机房间模式：点「确定」先校验角色未被队友占用，再提交到服务端并进入 2v1 战斗
         if (BattleRunState.CoopMode)
         {
-            BattleRunState.Character = selectedCharacter;
-            Debug.Log("[CharacterSelectNextButton] 双人合作模式：进入 2v1 战斗，房主角色=" + charName);
-            SceneManager.LoadScene("NormalStage");
+            StartCoroutine(ConfirmCoopCharacterRoutine(selectedCharacter, charName));
             return;
         }
 
@@ -97,6 +205,72 @@ public class CharacterSelectNextButton : MonoBehaviour
 
         ShowStatus("正在连接服务器，创建计时对局...");
         StartCoroutine(StartTimeRunRoutine(selectedCharacter));
+    }
+
+    /// <summary>联机合作：确认角色未被队友占用 → 提交服务端 → 进入 2v1 战斗。</summary>
+    private IEnumerator ConfirmCoopCharacterRoutine(BattleCharacter character, string charName)
+    {
+        if (_starting) yield break;
+        _starting = true;
+        Button nextButton = GetComponent<Button>();
+        if (nextButton != null) nextButton.interactable = false;
+
+        string charKey = character.ToString(); // "Tia" / "YaYa"
+
+        // 提交前再拉一次房间状态，确认队友尚未占用该角色
+        if (!string.IsNullOrEmpty(BattleRunState.CoopRoomId))
+        {
+            bool got = false;
+            string opp = null;
+            ApiClient.Instance.GetRoomState(BattleRunState.CoopRoomId, state =>
+            {
+                got = true;
+                opp = ExtractOpponentCharacter(state);
+            }, err => { got = true; });
+            yield return new WaitUntil(() => got);
+            if (opp == charKey)
+            {
+                ShowStatus("该角色已被队友选择，请选另一个");
+                _starting = false;
+                if (nextButton != null) nextButton.interactable = true;
+                yield break;
+            }
+        }
+
+        bool submitted = string.IsNullOrEmpty(BattleRunState.CoopRoomId);
+        string submitError = null;
+        if (!submitted)
+        {
+            ShowStatus("正在确认 " + charName + "...");
+            ApiClient.Instance.SelectCharacter(BattleRunState.CoopRoomId, charKey,
+                () => submitted = true,
+                msg => { submitError = msg; submitted = true; });
+            yield return new WaitUntil(() => submitted);
+        }
+
+        if (!string.IsNullOrEmpty(submitError))
+        {
+            // 服务端已做互斥校验（返回 success:false）：立刻同步队友已选角色、
+            // 禁用对应卡片并自动切到另一个可用角色，避免撞车后还要等下一轮轮询。
+            bool refreshed = false;
+            if (!string.IsNullOrEmpty(BattleRunState.CoopRoomId))
+            {
+                ApiClient.Instance.GetRoomState(BattleRunState.CoopRoomId, state =>
+                {
+                    refreshed = true;
+                    ApplyOpponentCharacter(ExtractOpponentCharacter(state));
+                }, err => { refreshed = true; });
+                yield return new WaitUntil(() => refreshed);
+            }
+            ShowStatus("确认角色失败：" + submitError + "，已为你切换可用角色");
+            _starting = false;
+            if (nextButton != null) nextButton.interactable = true;
+            yield break;
+        }
+
+        BattleRunState.Character = character;
+        Debug.Log("[CharacterSelectNextButton] 双人合作模式：确认角色 " + charName + "，进入 2v1 战斗");
+        SceneManager.LoadScene("NormalStage");
     }
 
     private IEnumerator StartTimeRunRoutine(BattleCharacter character)
