@@ -109,21 +109,32 @@ public class RoomPanel : MonoBehaviour
 
     private System.Collections.IEnumerator PollRoomState(string roomId)
     {
+        Debug.Log("[RoomPanel] 开始轮询房间状态, roomId=" + roomId);
+        int pollCount = 0;
         while (true)
         {
             yield return new WaitForSeconds(2f);
+            pollCount++;
             bool joined = false;
+            bool gotResponse = false;
             ApiClient.Instance.GetRoomState(roomId, state =>
             {
+                gotResponse = true;
+                Debug.Log("[RoomPanel] 轮询 #" + pollCount + " 成功: p2Hp=" + (state == null ? "null" : state.p2Hp.ToString()));
                 if (state != null && state.p2Hp > 0)
                 {
                     joined = true;
                 }
-            }, err => { });
-            yield return new WaitUntil(() => joined);
+            }, err =>
+            {
+                gotResponse = true;
+                Debug.LogWarning("[RoomPanel] 轮询 #" + pollCount + " 失败: " + err);
+            });
+            yield return new WaitUntil(() => gotResponse);
             if (joined)
             {
                 _statusText.text = "好友已加入！请选择角色...";
+                Debug.Log("[RoomPanel] 检测到好友加入，跳到选人界面");
                 yield return new WaitForSeconds(1.5f);
                 Destroy(gameObject);
                 UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
