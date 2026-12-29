@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -11,7 +12,7 @@ using UnityEngine.UI;
 /// - 立绘脚底贴地（y=120），按 Sprite 宽高比适配高度 620；
 /// - 卡牌复用 BattleCardView（240x360 扇形排布、悬停放大、卡面自带费用/名称，不额外叠加文字）；
 /// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
-/// - 只显示本机玩家（由 BattleRunState.Character 决定）的血量与手牌，队友只显示立绘、不显示血条/文字；
+/// - 两名玩家血条上下排布都显示（血量/能量/格挡），手牌只显示本机玩家（由 BattleRunState.Character 决定）；
 /// - 胜利后可选择「继续（进入下一轮，怪物更强）」或「结束（返回模式选择）」。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
@@ -34,9 +35,9 @@ public class CoopBattleScreen : MonoBehaviour
     private readonly BattleCharacterAnimator[] _playerAnimators = new BattleCharacterAnimator[2];
     private BattleCharacterAnimator _enemyAnimator;
 
-    private Image _p1HpFill, _enemyHpFill, _enemyArtImage;
-    private TMP_Text _p1HpText, _enemyHpText;
-    private TMP_Text _p1EnergyText, _p1BlockText;
+    private Image _p1HpFill, _p2HpFill, _enemyHpFill, _enemyArtImage;
+    private TMP_Text _p1HpText, _p2HpText, _enemyHpText;
+    private TMP_Text _p1EnergyText, _p2EnergyText, _p1BlockText, _p2BlockText;
     private TMP_Text _turnText, _enemyNameText;
     private RectTransform _handRoot;
     private GameObject _resultPanel;
@@ -46,6 +47,13 @@ public class CoopBattleScreen : MonoBehaviour
     private List<CardDefinition> _deck1, _deck2;
     private EnemyConfig _baseEnemyConfig;
     private readonly List<GameObject> _handViews = new List<GameObject>();
+
+    // ===== 联机同步（服务端动作流 + 确定性种子）=====
+    private bool _isSynced; // 联机房间模式：所有操作走服务端动作流，两端回放同一序列
+    private int _lastAppliedSeq; // 已回放到的最大服务端动作 seq
+    private readonly HashSet<int> _pendingPlayUids = new HashSet<int>(); // 本机已提交、待回放的出牌 UID，防重复点击
+    private int _syncSeed; // 由房间号派生的确定性随机种子
+    private bool _syncPollStarted;
 
     private struct AnimEvent
     {
@@ -76,6 +84,12 @@ public class CoopBattleScreen : MonoBehaviour
         _font = FindFont();
         _hitFeedback = FindObjectOfType<BattleHitFeedback>();
         _localPlayerIndex = BattleRunState.Character == BattleCharacter.Tia ? 0 : 1;
+
+        // 联机房间模式：走服务端动作流同步；本地双人 PVE 入口（无房间号）保持原逻辑
+        _isSynced = !string.IsNullOrEmpty(BattleRunState.CoopRoomId)
+                    && ApiClient.Instance != null && ApiClient.Instance.IsLoggedIn;
+        _syncSeed = StableSeed(BattleRunState.CoopRoomId);
+        _lastAppliedSeq = 0;
 
         _baseEnemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, _content.monsterArts);
         _deck1 = CardDatabase.BuildDeck(BattleCharacter.Tia, _content.GetCards(BattleCharacter.Tia));
@@ -108,16 +122,16 @@ public class CoopBattleScreen : MonoBehaviour
         RuntimeAnimatorController charCtrl = FindController("角色立绘");
         RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘（左侧完全错开站位，脚底贴地 y=120，与其他模式一致）
-        // 缇亚靠左、钥鸦靠右且略小（显得稍靠后），横向完全拉开，互不重叠
+        // 两名玩家立绘：缇亚留在原位置（左侧贴地），钥鸦斜上方错开到队友右侧偏上、石堆/窗户处（红圈位置）
         var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
             new Vector2(200f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
+        // 钥鸦站到红圈位置：缇亚右上方、石堆前（水平完全错开不重叠，脚底抬高 230px 形成斜上方纵深），略小以显靠后
         var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(740f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
+            new Vector2(640f, ArtBottomY + 230f), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 520f), true);
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
         // 怪物立绘（右侧，脚底贴地）
@@ -127,17 +141,24 @@ public class CoopBattleScreen : MonoBehaviour
         _enemyArtImage = enemyArt;
         _enemyAnimator = AttachAnimator(enemyArt.gameObject, monsterCtrl);
 
-        // 只显示本机玩家自己的血条 / 名字 / 能量 / 格挡（队友信息全部隐藏）
-        // 两名玩家血条固定在屏幕同一位置，不随所选角色左右变化
+        // 两名玩家血条上下排布都显示，固定在屏幕左上角同一 x（两端界面一致，不随所选角色左右变化）
         float myX = 280f;
-        string myName = _localPlayerIndex == 0 ? "缇亚" : "钥鸦";
-        var myBar = CreateHpBar(root, "己方血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(myX, -60f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
-        CreateLabel(myBar.rectTransform, "己方名", myName, new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
+        var p1Bar = CreateHpBar(root, "玩家1血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(myX, -70f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
+        CreateLabel(p1Bar.rectTransform, "玩家1名", "玩家1 · 缇亚", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
             new Color(1f, 0.88f, 0.55f));
-        _p1EnergyText = CreateLabel(root, "己方能量", "", new Vector2(0f, 1f), new Vector2(myX, -115f), new Vector2(260f, 32f), 20f,
+        _p1EnergyText = CreateLabel(root, "玩家1能量", "", new Vector2(0f, 1f), new Vector2(myX, -125f), new Vector2(260f, 32f), 20f,
             new Color(0.95f, 0.9f, 0.75f));
-        _p1BlockText = CreateLabel(root, "己方格挡", "", new Vector2(0f, 1f), new Vector2(myX, -145f), new Vector2(260f, 28f), 18f,
+        _p1BlockText = CreateLabel(root, "玩家1格挡", "", new Vector2(0f, 1f), new Vector2(myX, -155f), new Vector2(260f, 28f), 18f,
+            new Color(0.75f, 0.88f, 1f));
+
+        var p2Bar = CreateHpBar(root, "玩家2血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(myX, -250f), new Vector2(280f, 40f), out _p2HpFill, out _p2HpText);
+        CreateLabel(p2Bar.rectTransform, "玩家2名", "玩家2 · 钥鸦", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
+            new Color(1f, 0.88f, 0.55f));
+        _p2EnergyText = CreateLabel(root, "玩家2能量", "", new Vector2(0f, 1f), new Vector2(myX, -305f), new Vector2(260f, 32f), 20f,
+            new Color(0.95f, 0.9f, 0.75f));
+        _p2BlockText = CreateLabel(root, "玩家2格挡", "", new Vector2(0f, 1f), new Vector2(myX, -335f), new Vector2(260f, 28f), 18f,
             new Color(0.75f, 0.88f, 1f));
 
         // 顶部：怪物血条与名称（不显示怪物意图）
@@ -153,7 +174,7 @@ public class CoopBattleScreen : MonoBehaviour
         // 结束回合按钮
         var endTurn = CreateButton(root, "结束回合", "结束回合", new Vector2(1f, 0f),
             new Vector2(-140f, 210f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
-        endTurn.onClick.AddListener(() => _session.EndTurn());
+        endTurn.onClick.AddListener(RequestEndTurn);
 
         // 只显示本机玩家的一行手牌（位置、扇形排布与其他模式一致）
         _handRoot = CreateRect("手牌区", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
@@ -164,6 +185,12 @@ public class CoopBattleScreen : MonoBehaviour
         _resultPanel = CreateResultPanel(root);
 
         RefreshAll();
+
+        if (_isSynced && !_syncPollStarted)
+        {
+            _syncPollStarted = true;
+            StartCoroutine(PollRoomActionsRoutine());
+        }
     }
 
     /// <summary>按轮次生成怪物：第二轮起血量与伤害递增，形成连续挑战。</summary>
@@ -184,19 +211,147 @@ public class CoopBattleScreen : MonoBehaviour
     }
 
     /// <summary>重新创建一场战斗会话（用于继续下一轮），继承两名玩家当前血量。</summary>
-    private void CreateSession(EnemyConfig enemyConfig, int p1Hp = -1, int p2Hp = -1)
+    private void CreateSession(EnemyConfig enemyConfig, int p1Hp = -1, int p2Hp = -1, int? seed = null)
     {
+        // 联机模式每轮用「房间种子 + 轮次」派生确定性种子，两端一致
+        int? useSeed = _isSynced ? (_syncSeed + _round * 7919) : seed;
         // 每次都是全新会话，旧会话不再触发，直接重建即可
         _session = new CoopBattleSession(_deck1, _deck2, enemyConfig,
             p1Hp < 0 ? CardDatabase.GetCharacterMaxHp(BattleCharacter.Tia) : p1Hp,
-            p2Hp < 0 ? CardDatabase.GetCharacterMaxHp(BattleCharacter.YaYa) : p2Hp);
+            p2Hp < 0 ? CardDatabase.GetCharacterMaxHp(BattleCharacter.YaYa) : p2Hp, useSeed);
         _session.OnChanged += RefreshAll;
         _session.OnEnded += HandleEnded;
         _session.OnPlayerAttack += (idx, hurt) => EnqueueAnim(new AnimEvent { playerIndex = idx, enemyAttack = false, targetHurt = hurt });
         _session.OnEnemyAttack += (idx, hurt) => EnqueueAnim(new AnimEvent { playerIndex = idx, enemyAttack = true, targetHurt = hurt });
     }
 
-    /// <summary>胜利后点「继续」：进入下一轮，继承血量、刷新更强的怪物。</summary>
+    // ===== 联机同步核心：确定性种子 + 服务端动作流回放 =====
+
+    /// <summary>由房间号派生稳定种子：两端同一房间必然得到同一种子，洗牌与怪物随机目标一致。</summary>
+    private static int StableSeed(string roomId)
+    {
+        if (string.IsNullOrEmpty(roomId)) return 12345;
+        unchecked
+        {
+            uint hash = 2166136261u;
+            for (int i = 0; i < roomId.Length; i++)
+            {
+                hash ^= roomId[i];
+                hash *= 16777619u;
+            }
+            return (int)hash;
+        }
+    }
+
+    /// <summary>提交一个动作到服务端；本机不直接改本地 session，等动作流回放统一结算。</summary>
+    private void SubmitAction(string type, int playerIndex, int cardUid)
+    {
+        if (!_isSynced || ApiClient.Instance == null) return;
+        if (type == "play" && !_pendingPlayUids.Add(cardUid)) return; // 同一张牌不重复提交
+        string actionId = Guid.NewGuid().ToString("N");
+        ApiClient.Instance.SubmitBattleAction(BattleRunState.CoopRoomId, actionId, type,
+            playerIndex, cardUid, _round,
+            resp => { },
+            err =>
+            {
+                if (type == "play") _pendingPlayUids.Remove(cardUid);
+                Debug.LogWarning("[CoopBattleScreen] 提交动作失败(" + type + ")：" + err);
+            });
+    }
+
+    private void RequestPlayCard(CardInstance card)
+    {
+        if (card == null || _session == null) return;
+        if (_isSynced)
+        {
+            if (!_session.CanPlay(_localPlayerIndex, card)) return;
+            SubmitAction("play", _localPlayerIndex, card.Uid);
+        }
+        else
+        {
+            _session.PlayCard(_localPlayerIndex, card);
+        }
+    }
+
+    private void RequestEndTurn()
+    {
+        if (_session == null || _session.BattleEnded) return;
+        if (_isSynced) SubmitAction("endTurn", _localPlayerIndex, -1);
+        else _session.EndTurn();
+    }
+
+    /// <summary>轮询房间动作流，按服务端全局 seq 顺序回放两端动作（含自己的），保证两端结算与动画一致。</summary>
+    private IEnumerator PollRoomActionsRoutine()
+    {
+        while (true)
+        {
+            bool got = false;
+            ApiClient.RoomState state = null;
+            ApiClient.Instance.GetRoomState(BattleRunState.CoopRoomId,
+                s => { got = true; state = s; },
+                err => { got = true; });
+            yield return new WaitUntil(() => got);
+
+            if (state != null && state.actions != null && state.actions.Count > 0)
+            {
+                // 按 seq 升序回放所有未应用的动作
+                var pending = new List<ApiClient.RoomActionEntry>();
+                for (int i = 0; i < state.actions.Count; i++)
+                {
+                    var a = state.actions[i];
+                    if (a != null && a.seq > _lastAppliedSeq) pending.Add(a);
+                }
+                pending.Sort((x, y) => x.seq.CompareTo(y.seq));
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    ApplyRemoteAction(pending[i]);
+                    if (pending[i].seq > _lastAppliedSeq) _lastAppliedSeq = pending[i].seq;
+                }
+            }
+            yield return new WaitForSeconds(0.35f);
+        }
+    }
+
+    private void ApplyRemoteAction(ApiClient.RoomActionEntry entry)
+    {
+        var payload = entry.action;
+        if (payload == null || _session == null) return;
+        // 只应用当前轮次的动作，避免跨轮残留串扰
+        if (payload.round != _round) return;
+
+        switch (payload.type)
+        {
+            case "play":
+                {
+                    CardInstance card = _session.FindHandCardByUid(payload.playerIndex, payload.cardUid);
+                    if (card != null) _session.PlayCard(payload.playerIndex, card);
+                    _pendingPlayUids.Remove(payload.cardUid);
+                    break;
+                }
+            case "endTurn":
+                _session.EndTurn();
+                break;
+            case "nextRound":
+                if (!_session.BattleEnded) return; // 仅在战斗已结束时才推进下一轮
+                ContinueNextRound();
+                break;
+        }
+    }
+
+    /// <summary>胜利后点「继续」：联机模式提交 nextRound 动作让两端一起进入下一轮；本地模式直接执行。</summary>
+    private void RequestContinueNextRound()
+    {
+        if (_isSynced)
+        {
+            SubmitAction("nextRound", _localPlayerIndex, 0);
+        }
+        else
+        {
+            ContinueNextRound();
+        }
+    }
+
+    /// <summary>真正进入下一轮：继承血量、刷新更强的怪物（联机时由 nextRound 动作回放触发，两端同步）。</summary>
     private void ContinueNextRound()
     {
         _animQueue.Clear(); // 清掉上一轮残留的动画事件
@@ -320,7 +475,7 @@ public class CoopBattleScreen : MonoBehaviour
         // 胜利时显示「继续（下一轮）」与「结束」，失败时只显示「结束」
         _continueBtn = CreateButton(panel.transform, "继续按钮", "继续（下一轮）", Vector2.zero,
             new Vector2(-200f, -70f), new Vector2(340f, 90f), new Color(0.24f, 0.5f, 0.28f, 1f));
-        _continueBtn.onClick.AddListener(ContinueNextRound);
+        _continueBtn.onClick.AddListener(RequestContinueNextRound);
 
         _endBtn = CreateButton(panel.transform, "结束按钮", "结束", Vector2.zero,
             new Vector2(200f, -70f), new Vector2(340f, 90f), new Color(0.45f, 0.3f, 0.16f, 1f));
@@ -342,14 +497,20 @@ public class CoopBattleScreen : MonoBehaviour
         CoopBattleSession.CoopPlayer p2 = _session.Player2;
         Combatant enemy = _session.Enemy;
 
-        // 只显示本机玩家自己的血量 / 能量 / 格挡
-        CoopBattleSession.CoopPlayer local = _session.GetPlayer(_localPlayerIndex);
-        if (local != null)
+        // 两名玩家的血量 / 能量 / 格挡都显示（上下排布，各自对应自己血条）
+        if (p1 != null)
         {
-            _p1HpText.text = local.Combatant.Hp + "/" + local.Combatant.MaxHp;
-            _p1HpFill.fillAmount = local.Combatant.MaxHp > 0 ? (float)local.Combatant.Hp / local.Combatant.MaxHp : 0f;
-            _p1EnergyText.text = local.IsDown ? "已倒下" : ("能量 " + local.Energy + "/" + local.MaxEnergy);
-            _p1BlockText.text = local.Combatant.Block > 0 ? ("格挡 " + local.Combatant.Block) : string.Empty;
+            _p1HpText.text = p1.Combatant.Hp + "/" + p1.Combatant.MaxHp;
+            _p1HpFill.fillAmount = p1.Combatant.MaxHp > 0 ? (float)p1.Combatant.Hp / p1.Combatant.MaxHp : 0f;
+            _p1EnergyText.text = p1.IsDown ? "已倒下" : ("能量 " + p1.Energy + "/" + p1.MaxEnergy);
+            _p1BlockText.text = p1.Combatant.Block > 0 ? ("格挡 " + p1.Combatant.Block) : string.Empty;
+        }
+        if (p2 != null)
+        {
+            _p2HpText.text = p2.Combatant.Hp + "/" + p2.Combatant.MaxHp;
+            _p2HpFill.fillAmount = p2.Combatant.MaxHp > 0 ? (float)p2.Combatant.Hp / p2.Combatant.MaxHp : 0f;
+            _p2EnergyText.text = p2.IsDown ? "已倒下" : ("能量 " + p2.Energy + "/" + p2.MaxEnergy);
+            _p2BlockText.text = p2.Combatant.Block > 0 ? ("格挡 " + p2.Combatant.Block) : string.Empty;
         }
         _enemyHpText.text = enemy.Hp + "/" + enemy.MaxHp;
         _enemyHpFill.fillAmount = enemy.MaxHp > 0 ? (float)enemy.Hp / enemy.MaxHp : 0f;
@@ -357,6 +518,7 @@ public class CoopBattleScreen : MonoBehaviour
         _turnText.text = "第 " + _session.Turn + " 回合";
 
         // 只显示本机玩家的手牌
+        CoopBattleSession.CoopPlayer local = _session.GetPlayer(_localPlayerIndex);
         RebuildHand(local);
     }
 
@@ -399,7 +561,7 @@ public class CoopBattleScreen : MonoBehaviour
         image.preserveAspect = true;
 
         var view = go.AddComponent<BattleCardView>();
-        view.InitializeCoop(card, card.Def.Art, c => _session.PlayCard(_localPlayerIndex, c),
+        view.InitializeCoop(card, card.Def.Art, c => RequestPlayCard(c),
             new Vector2(x, y), rotation, playable);
         view.SetBaseRotation(rotation);
         return go;

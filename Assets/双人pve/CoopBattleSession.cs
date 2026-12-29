@@ -55,11 +55,12 @@ public class CoopBattleSession
     private int _uidSeed = 1;
     private int _enemyTurnIndex;
 
+    /// <param name="seed">可选随机种子；联机同步时两端必须传入同一个种子，洗牌与怪物随机意图才会一致。</param>
     public CoopBattleSession(List<CardDefinition> deck1, List<CardDefinition> deck2,
-        EnemyConfig enemyConfig, int p1Hp, int p2Hp)
+        EnemyConfig enemyConfig, int p1Hp, int p2Hp, int? seed = null)
     {
         _enemyConfig = enemyConfig;
-        _rng = new System.Random(Environment.TickCount);
+        _rng = new System.Random(seed.HasValue ? seed.Value : Environment.TickCount);
 
         Player1 = CreatePlayer(BattleCharacter.Tia, deck1, p1Hp);
         Player2 = CreatePlayer(BattleCharacter.YaYa, deck2, p2Hp);
@@ -112,6 +113,16 @@ public class CoopBattleSession
         CoopPlayer p = GetPlayer(playerIndex);
         if (p == null || p.IsDown) return false;
         return p.Energy >= card.Def.Cost;
+    }
+
+    /// <summary>按卡牌唯一 UID 在手牌中查找（联机回放动作时定位卡牌用，两端 UID 一致）。</summary>
+    public CardInstance FindHandCardByUid(int playerIndex, int uid)
+    {
+        CoopPlayer p = GetPlayer(playerIndex);
+        if (p == null || p.Hand == null) return null;
+        for (int i = 0; i < p.Hand.Count; i++)
+            if (p.Hand[i] != null && p.Hand[i].Uid == uid) return p.Hand[i];
+        return null;
     }
 
     /// <summary>指定玩家打出一张手牌，效果全部作用于怪物（攻击）或该玩家自身（防御/增益）。</summary>

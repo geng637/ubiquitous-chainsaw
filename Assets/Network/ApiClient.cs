@@ -704,6 +704,7 @@ public class ApiClient : MonoBehaviour
         public string p2Character;
         public int version;
         public int actionSeq;
+        public List<RoomActionEntry> actions;
 
         // 兼容旧版战斗房间状态字段（当前服务端不再返回，保留以免其他引用报错）
         public int turn;
@@ -745,6 +746,49 @@ public class ApiClient : MonoBehaviour
         string json = "{\"roomId\":\"" + roomId + "\",\"cardId\":\"" + cardId + "\"}";
         StartCoroutine(Send<EmptyResponse>("POST", "/api/room/action", json,
             _ => onOk(), onError));
+    }
+
+    /// <summary>房间动作流中的一条记录（服务端 /api/room/state 的 actions[] 元素）。</summary>
+    [Serializable]
+    public class RoomActionEntry
+    {
+        public int seq;
+        public int playerId;
+        public int userId;
+        public string nickname;
+        public string actionId;
+        public RoomActionPayload action;
+        public long receivedAtMs;
+    }
+
+    /// <summary>动作载荷：除 roomId 外提交的字段会被服务端原样存入 action 对象。</summary>
+    [Serializable]
+    public class RoomActionPayload
+    {
+        public string type;       // "play" / "endTurn" / "nextRound"
+        public int playerIndex;   // 0=缇亚, 1=钥鸦
+        public int cardUid;       // 出牌的 CardInstance.Uid
+        public int round;         // 轮次，防止跨轮串扰
+    }
+
+    [Serializable]
+    public class ActionSubmitResponse
+    {
+        public bool success;
+        public bool accepted;
+        public bool duplicate;
+        public int seq;
+        public string actionId;
+    }
+
+    /// <summary>提交双人战斗动作到房间动作流（服务端按 seq 全局排序广播给两端）。</summary>
+    public void SubmitBattleAction(string roomId, string actionId, string type, int playerIndex,
+        int cardUid, int round, Action<ActionSubmitResponse> onOk, Action<string> onError)
+    {
+        string json = "{\"roomId\":\"" + roomId + "\",\"actionId\":\"" + actionId + "\","
+            + "\"type\":\"" + type + "\",\"playerIndex\":" + playerIndex + ","
+            + "\"cardUid\":" + cardUid + ",\"round\":" + round + "}";
+        StartCoroutine(Send<ActionSubmitResponse>("POST", "/api/room/action", json, onOk, onError));
     }
 
     [Serializable]

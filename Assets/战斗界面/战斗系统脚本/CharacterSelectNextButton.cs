@@ -269,8 +269,50 @@ public class CharacterSelectNextButton : MonoBehaviour
         }
 
         BattleRunState.Character = character;
-        Debug.Log("[CharacterSelectNextButton] 双人合作模式：确认角色 " + charName + "，进入 2v1 战斗");
-        SceneManager.LoadScene("NormalStage");
+        if (string.IsNullOrEmpty(BattleRunState.CoopRoomId))
+        {
+            // 本地双人 PVE 入口：直接进入
+            Debug.Log("[CharacterSelectNextButton] 双人合作模式(本地)：确认角色 " + charName + "，进入 2v1 战斗");
+            SceneManager.LoadScene("NormalStage");
+            yield break;
+        }
+
+        // 联机房间：等双方都确认角色后一起进入战斗，避免一先一后导致动作流起点不一致
+        Debug.Log("[CharacterSelectNextButton] 双人合作模式(联机)：已确认 " + charName + "，等待队友确认后一起进入");
+        ShowStatus("已确认 " + charName + "，等待队友确认后一起进入战斗...");
+        StartCoroutine(WaitBothReadyAndEnterRoutine());
+    }
+
+    /// <summary>轮询房间状态，直到 p1Character 与 p2Character 都已确认，两端一起进入战斗。</summary>
+    private IEnumerator WaitBothReadyAndEnterRoutine()
+    {
+        const float timeout = 120f;
+        float elapsed = 0f;
+        while (elapsed < timeout)
+        {
+            bool got = false;
+            bool bothReady = false;
+            ApiClient.Instance.GetRoomState(BattleRunState.CoopRoomId, state =>
+            {
+                got = true;
+                bothReady = state != null
+                    && !string.IsNullOrEmpty(state.p1Character)
+                    && !string.IsNullOrEmpty(state.p2Character);
+            }, err => { got = true; });
+            yield return new WaitUntil(() => got);
+            if (bothReady)
+            {
+                Debug.Log("[CharacterSelectNextButton] 双方角色已确认，一起进入 2v1 战斗");
+                SceneManager.LoadScene("NormalStage");
+                yield break;
+            }
+            yield return new WaitForSeconds(0.5f);
+            elapsed += 0.5f;
+        }
+        ShowStatus("等待队友超时，请确认队友已加入房间");
+        _starting = false;
+        Button nextButton = GetComponent<Button>();
+        if (nextButton != null) nextButton.interactable = true;
     }
 
     private IEnumerator StartTimeRunRoutine(BattleCharacter character)
