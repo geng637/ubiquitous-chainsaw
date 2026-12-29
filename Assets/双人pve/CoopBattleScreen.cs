@@ -37,6 +37,7 @@ public class CoopBattleScreen : MonoBehaviour
 
     private Image _p1HpFill, _p2HpFill, _enemyHpFill, _enemyArtImage;
     private TMP_Text _p1HpText, _p2HpText, _enemyHpText;
+    private TMP_Text _p1NameText, _p2NameText;
     private TMP_Text _p1EnergyText, _p2EnergyText, _p1BlockText, _p2BlockText;
     private TMP_Text _turnText, _enemyNameText;
     private RectTransform _handRoot;
@@ -122,16 +123,19 @@ public class CoopBattleScreen : MonoBehaviour
         RuntimeAnimatorController charCtrl = FindController("角色立绘");
         RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘：缇亚留在原位置（左侧贴地），钥鸦斜上方错开到队友右侧偏上、石堆/窗户处（红圈位置）
+        // 两名玩家立绘：上下错位 + 水平完全分开，保证两个人物的完整形象都能看到。
+        // 缇亚（P1）：脚底贴地（y=120），中心 x=220（高 620，宽约 423，左边缘约 8）；
         var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(200f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
+            new Vector2(220f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 620f), true);
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
-        // 钥鸦站到红圈位置：缇亚右上方、石堆前（水平完全错开不重叠，脚底抬高 230px 形成斜上方纵深），略小以显靠后
+        // 钥鸦（P2）：脚底抬高到 y=380（高出缇亚 260px 形成斜上方纵深），中心 x=880
+        // （高 520，宽约 438，区间约 661~1099）：与缇亚右侧（约 431）留 230px 空隙，
+        // 也高于手牌区顶部并离右侧怪物立绘留出间隔，互不遮挡。
         var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(640f, ArtBottomY + 230f), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 520f), true);
+            new Vector2(880f, ArtBottomY + 260f), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 520f), true);
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
         // 怪物立绘（右侧，脚底贴地）
@@ -145,8 +149,9 @@ public class CoopBattleScreen : MonoBehaviour
         float myX = 280f;
         var p1Bar = CreateHpBar(root, "玩家1血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(myX, -70f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
-        CreateLabel(p1Bar.rectTransform, "玩家1名", "玩家1 · 缇亚", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
+        _p1NameText = CreateLabel(p1Bar.rectTransform, "玩家1名", "玩家1", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
             new Color(1f, 0.88f, 0.55f));
+        EnableNameAutoSize(_p1NameText);
         _p1EnergyText = CreateLabel(root, "玩家1能量", "", new Vector2(0f, 1f), new Vector2(myX, -125f), new Vector2(260f, 32f), 20f,
             new Color(0.95f, 0.9f, 0.75f));
         _p1BlockText = CreateLabel(root, "玩家1格挡", "", new Vector2(0f, 1f), new Vector2(myX, -155f), new Vector2(260f, 28f), 18f,
@@ -154,12 +159,25 @@ public class CoopBattleScreen : MonoBehaviour
 
         var p2Bar = CreateHpBar(root, "玩家2血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(myX, -250f), new Vector2(280f, 40f), out _p2HpFill, out _p2HpText);
-        CreateLabel(p2Bar.rectTransform, "玩家2名", "玩家2 · 钥鸦", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
+        _p2NameText = CreateLabel(p2Bar.rectTransform, "玩家2名", "玩家2", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
             new Color(1f, 0.88f, 0.55f));
+        EnableNameAutoSize(_p2NameText);
         _p2EnergyText = CreateLabel(root, "玩家2能量", "", new Vector2(0f, 1f), new Vector2(myX, -305f), new Vector2(260f, 32f), 20f,
             new Color(0.95f, 0.9f, 0.75f));
         _p2BlockText = CreateLabel(root, "玩家2格挡", "", new Vector2(0f, 1f), new Vector2(myX, -335f), new Vector2(260f, 28f), 18f,
             new Color(0.75f, 0.88f, 1f));
+
+        // 本机一侧先用登录账号的昵称占位，随后由房间数据刷新为两端真实玩家昵称
+        if (_isSynced && ApiClient.Instance != null && ApiClient.Instance.CurrentUser != null)
+        {
+            string localName = FirstNonEmpty(ApiClient.Instance.CurrentUser.nickname,
+                ApiClient.Instance.CurrentUser.username);
+            if (!string.IsNullOrEmpty(localName))
+            {
+                if (_localPlayerIndex == 0 && _p1NameText != null) _p1NameText.text = localName;
+                else if (_localPlayerIndex == 1 && _p2NameText != null) _p2NameText.text = localName;
+            }
+        }
 
         // 顶部：怪物血条与名称（不显示怪物意图）
         var enemyBar = CreateHpBar(root, "怪物血条", new Vector2(1f, 1f), new Vector2(1f, 1f),
@@ -291,6 +309,9 @@ public class CoopBattleScreen : MonoBehaviour
                 s => { got = true; state = s; },
                 err => { got = true; });
             yield return new WaitUntil(() => got);
+
+            // 用房间里的真实玩家昵称刷新两名玩家血条上方的名字（如 001 / 002）
+            if (state != null) ApplyRoomPlayerNames(state);
 
             if (state != null && state.actions != null && state.actions.Count > 0)
             {
@@ -487,6 +508,62 @@ public class CoopBattleScreen : MonoBehaviour
 
         panel.SetActive(false);
         return panel;
+    }
+
+    private static string FirstNonEmpty(params string[] values)
+    {
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!string.IsNullOrEmpty(values[i])) return values[i];
+        }
+        return null;
+    }
+
+    private static void EnableNameAutoSize(TMP_Text text)
+    {
+        if (text == null) return;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 13f;
+        text.fontSizeMax = 22f;
+    }
+
+    /// <summary>
+    /// 用房间里的真实玩家昵称（如 001 / 002）刷新两名玩家血条上方的名字：
+    /// 缇亚位 = 选了 Tia 的玩家，钥鸦位 = 选了 YaYa 的玩家；角色字段缺失时按座位顺序兜底。
+    /// </summary>
+    private void ApplyRoomPlayerNames(ApiClient.RoomState state)
+    {
+        if (state == null || state.players == null || state.players.Count == 0) return;
+
+        string p1Name = null, p2Name = null;
+        var ordered = new List<ApiClient.RoomPlayerDto>();
+        for (int i = 0; i < state.players.Count; i++)
+        {
+            ApiClient.RoomPlayerDto p = state.players[i];
+            if (p == null) continue;
+            ordered.Add(p);
+
+            string display = FirstNonEmpty(p.nickname, p.username, p.name);
+            if (string.IsNullOrEmpty(display)) continue;
+            string ch = (p.character ?? string.Empty).Trim().ToLowerInvariant();
+            if (ch == "tia" && p1Name == null) p1Name = display;
+            else if ((ch == "yaya" || ch == "yaoya") && p2Name == null) p2Name = display;
+        }
+
+        if (p1Name == null || p2Name == null)
+        {
+            ordered.Sort((a, b) => a.seat.CompareTo(b.seat));
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                string display = FirstNonEmpty(ordered[i].nickname, ordered[i].username, ordered[i].name);
+                if (string.IsNullOrEmpty(display)) continue;
+                if (i == 0 && p1Name == null) p1Name = display;
+                else if (i == 1 && p2Name == null) p2Name = display;
+            }
+        }
+
+        if (p1Name != null && _p1NameText != null) _p1NameText.text = p1Name;
+        if (p2Name != null && _p2NameText != null) _p2NameText.text = p2Name;
     }
 
     private void RefreshAll()
