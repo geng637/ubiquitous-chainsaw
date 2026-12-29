@@ -51,7 +51,7 @@ public class RoomPanel : MonoBehaviour
         var boxRect = box.AddComponent<RectTransform>();
         boxRect.anchorMin = new Vector2(0.5f, 0.5f);
         boxRect.anchorMax = new Vector2(0.5f, 0.5f);
-        boxRect.sizeDelta = new Vector2(600, 660);
+        boxRect.sizeDelta = new Vector2(600, 560);
         boxRect.anchoredPosition = Vector2.zero;
         var boxImg = box.AddComponent<Image>();
         boxImg.color = new Color(0.16f, 0.11f, 0.07f, 0.98f);
@@ -88,9 +88,13 @@ public class RoomPanel : MonoBehaviour
         var joinBtn = CreateButton(box.transform, "JoinBtn", "加入房间", new Vector2(0, -160), new Color(0.45f, 0.30f, 0.16f, 1f));
         joinBtn.onClick.AddListener(OnJoinRoom);
 
-        // 关闭按钮
-        var closeBtn = CreateButton(box.transform, "CloseBtn", "关闭", new Vector2(0, -250), new Color(0.3f, 0.2f, 0.15f, 1f));
-        closeBtn.onClick.AddListener(() => Destroy(gameObject));
+        // 开始选人按钮（好友加入后手动点）
+        var startBtn = CreateButton(box.transform, "StartBtn", "好友已加入，开始选人", new Vector2(0, -250), new Color(0.2f, 0.5f, 0.3f, 1f));
+        startBtn.onClick.AddListener(() =>
+        {
+            Destroy(gameObject);
+            UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
+        });
     }
 
     private void OnCreateRoom()
