@@ -494,11 +494,12 @@ public class CoopBattleScreen : MonoBehaviour
         _resultTitle = title;
 
         // 结束页两个按钮：左边「继续」重新开始下一关，右边「返回」回到模式选择界面
-        _continueBtn = CreateButton(panel.transform, "继续按钮", "继续", Vector2.zero,
+        // 锚点必须是屏幕中心 (0.5,0.5)，否则按钮会被摆到左下角、落在屏幕外看不见
+        _continueBtn = CreateButton(panel.transform, "继续按钮", "继续", new Vector2(0.5f, 0.5f),
             new Vector2(-210f, -80f), new Vector2(360f, 96f), new Color(0.24f, 0.5f, 0.28f, 1f));
         _continueBtn.onClick.AddListener(RequestContinueNextRound);
 
-        _endBtn = CreateButton(panel.transform, "返回按钮", "返回", Vector2.zero,
+        _endBtn = CreateButton(panel.transform, "返回按钮", "返回", new Vector2(0.5f, 0.5f),
             new Vector2(210f, -80f), new Vector2(360f, 96f), new Color(0.45f, 0.3f, 0.16f, 1f));
         _endBtn.onClick.AddListener(ReturnToModeSelect);
 
