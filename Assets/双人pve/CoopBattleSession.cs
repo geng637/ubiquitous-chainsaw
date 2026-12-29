@@ -45,6 +45,10 @@ public class CoopBattleSession
     public event Action OnChanged;
     public event Action<bool> OnEnded;
     public event Action<string> OnLog;
+    /// <summary>玩家打出攻击牌：(playerIndex, 怪物是否掉血)。</summary>
+    public event Action<int, bool> OnPlayerAttack;
+    /// <summary>怪物攻击玩家：(targetPlayerIndex, 该玩家是否掉血)。</summary>
+    public event Action<int, bool> OnEnemyAttack;
 
     private readonly EnemyConfig _enemyConfig;
     private readonly System.Random _rng;
@@ -118,13 +122,13 @@ public class CoopBattleSession
         CoopPlayer p = GetPlayer(playerIndex);
         p.Energy -= card.Def.Cost;
         p.Hand.Remove(card);
-        ResolveCard(p, card.Def);
+        ResolveCard(playerIndex, p, card.Def);
         p.DiscardPile.Add(card);
 
         RaiseChanged();
     }
 
-    private void ResolveCard(CoopPlayer p, CardDefinition def)
+    private void ResolveCard(int playerIndex, CoopPlayer p, CardDefinition def)
     {
         CardEffect e = def.Effect;
         Log(p.Combatant.Name + " 打出【" + def.DisplayName + "】");
@@ -146,8 +150,10 @@ public class CoopBattleSession
             int damage = CalculatePlayerDamage(p, e.damage);
             int hpBefore = Enemy.Hp;
             int dealt = Enemy.TakeDamage(damage);
+            bool enemyHurt = Enemy.Hp < hpBefore;
             AudioManager.PlayPlayerAttack();
-            if (Enemy.Hp < hpBefore) AudioManager.PlayHit();
+            if (enemyHurt) AudioManager.PlayHit();
+            if (OnPlayerAttack != null) OnPlayerAttack(playerIndex, enemyHurt);
             Log(p.Combatant.Name + " 对 " + Enemy.Name + " 造成 " + damage + " 伤害（实际 " + dealt + "）。");
         }
 
@@ -318,11 +324,14 @@ public class CoopBattleSession
         }
         if (target != null)
         {
+            int targetIndex = target == Player1 ? 0 : 1;
             int final = CalculateEnemyDamage(IntentDamage);
             int hpBefore = target.Combatant.Hp;
             int dealt = target.Combatant.TakeDamage(final);
+            bool playerHurt = target.Combatant.Hp < hpBefore;
             AudioManager.PlayEnemyAttack();
-            if (target.Combatant.Hp < hpBefore) AudioManager.PlayHit();
+            if (playerHurt) AudioManager.PlayHit();
+            if (OnEnemyAttack != null) OnEnemyAttack(targetIndex, playerHurt);
             Log(Enemy.Name + " 攻击 " + target.Combatant.Name + "，造成 " + final + " 伤害（实际 " + dealt + "）。");
             if (target.IsDown)
                 Log(target.Combatant.Name + " 倒下了！");

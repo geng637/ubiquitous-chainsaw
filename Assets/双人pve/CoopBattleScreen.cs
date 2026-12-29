@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -6,30 +7,51 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 双人合作 PVE 战斗界面（2 玩家 vs 1 怪物）。
-/// 运行时动态构建完整 UI，不依赖场景里预设的单人战斗控件。
-/// 左侧并排显示两名玩家（缇亚、钥鸦）各自的立绘、血条、能量与手牌；
-/// 右侧显示一只怪物及其血条与意图（明确标出本次随机攻击的目标玩家）。
-/// 两名玩家都能点击自己的手牌同时打击怪物，点「结束回合」后怪物随机攻击一名玩家。
+/// 视觉、卡牌、动画、音效全部与其他战斗模式一致：
+/// - 立绘脚底贴地（y=120），按 Sprite 宽高比适配高度 620；
+/// - 卡牌复用 BattleCardView（240x360 扇形排布、悬停放大、卡面自带费用/名称，不额外叠加文字）；
+/// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
+/// - 只渲染并允许操作本机玩家（由 BattleRunState.Character 决定）的手牌，对方只显示立绘/血条/手牌张数。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
 {
-    private const float CardWidth = 150f;
-    private const float CardHeight = 215f;
+    private const float CardWidth = 240f;
+    private const float CardHeight = 360f;
+    private const float ArtHeight = 620f;
+    private const float ArtBottomY = 120f;
+    private const float HitFrameDelay = 0.3f;
+    private const float HurtDelay = 0.05f;
+    private const float EventGap = 0.1f;
 
     private BattleContent _content;
     private CoopBattleSession _session;
     private TMP_FontAsset _font;
+    private BattleHitFeedback _hitFeedback;
+
+    private int _localPlayerIndex; // 0 = 缇亚(Player1), 1 = 钥鸦(Player2)
+
+    private readonly BattleCharacterAnimator[] _playerAnimators = new BattleCharacterAnimator[2];
+    private BattleCharacterAnimator _enemyAnimator;
 
     private Image _p1HpFill, _p2HpFill, _enemyHpFill;
     private TMP_Text _p1HpText, _p2HpText, _enemyHpText;
     private TMP_Text _p1EnergyText, _p2EnergyText, _p1BlockText, _p2BlockText;
     private TMP_Text _intentText, _turnText, _logText, _enemyNameText;
-    private RectTransform _p1HandRoot, _p2HandRoot;
+    private TMP_Text _opponentHandHint;
+    private RectTransform _handRoot;
     private GameObject _resultPanel;
     private TMP_Text _resultTitle;
     private readonly List<string> _logLines = new List<string>();
-    private readonly List<GameObject> _p1HandViews = new List<GameObject>();
-    private readonly List<GameObject> _p2HandViews = new List<GameObject>();
+    private readonly List<GameObject> _handViews = new List<GameObject>();
+
+    private struct AnimEvent
+    {
+        public int playerIndex;
+        public bool enemyAttack;
+        public bool targetHurt;
+    }
+    private readonly Queue<AnimEvent> _animQueue = new Queue<AnimEvent>();
+    private bool _isAnimating;
 
     /// <summary>在 NormalStage 中启动双人战斗界面。</summary>
     public static void StartCoopBattle(BattleContent content)
@@ -49,6 +71,8 @@ public class CoopBattleScreen : MonoBehaviour
         }
 
         _font = FindFont();
+        _hitFeedback = FindObjectOfType<BattleHitFeedback>();
+        _localPlayerIndex = BattleRunState.Character == BattleCharacter.Tia ? 0 : 1;
 
         EnemyConfig enemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, _content.monsterArts);
         List<CardDefinition> deck1 = CardDatabase.BuildDeck(BattleCharacter.Tia, _content.GetCards(BattleCharacter.Tia));
@@ -60,6 +84,8 @@ public class CoopBattleScreen : MonoBehaviour
         _session.OnChanged += RefreshAll;
         _session.OnEnded += HandleEnded;
         _session.OnLog += AppendLog;
+        _session.OnPlayerAttack += (idx, hurt) => EnqueueAnim(new AnimEvent { playerIndex = idx, enemyAttack = false, targetHurt = hurt });
+        _session.OnEnemyAttack += (idx, hurt) => EnqueueAnim(new AnimEvent { playerIndex = idx, enemyAttack = true, targetHurt = hurt });
 
         // 覆盖整个屏幕的独立 Canvas，sortingOrder 高于原有单人 UI
         var canvasGo = new GameObject("CoopCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -74,7 +100,7 @@ public class CoopBattleScreen : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var root = (RectTransform)canvasGo.transform;
 
-        // 背景（保持 16:9，不拉伸）
+        // 背景（保持 16:9，不拉伸，与其他模式一致）
         var bg = CreateImage("背景", root, _content.GetBackground(BattleRunState.PendingNode), Color.white,
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, false);
         Stretch(bg.rectTransform);
@@ -82,56 +108,56 @@ public class CoopBattleScreen : MonoBehaviour
         arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
         arf.aspectRatio = 1536f / 864f;
 
-        // 两名玩家各自的区域底板（让两名玩家在画面上一目了然，彼此清晰分开）
-        CreateImage("玩家1区域", root, null, new Color(0.14f, 0.1f, 0.16f, 0.6f),
-            new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(240f, 460f), new Vector2(320f, 440f), false);
-        CreateImage("玩家2区域", root, null, new Color(0.1f, 0.14f, 0.18f, 0.6f),
-            new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(560f, 460f), new Vector2(320f, 440f), false);
+        // 复用场景中角色/敌人立绘的 Animator Controller，保证动画与其他模式一致
+        RuntimeAnimatorController charCtrl = FindController("角色立绘");
+        RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘（左侧并排，底部抬到手牌区上方，完整可见、不被遮挡）
-        CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
+        // 两名玩家立绘（左侧并排，脚底贴地 y=120，与其他模式一致）
+        var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(240f, 470f), new Vector2(300f, 420f), true);
-        CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
-            new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(560f, 470f), new Vector2(300f, 420f), true);
+            new Vector2(280f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia)), true);
+        _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
-        // 怪物立绘（右侧）
-        CreateImage("怪物立绘", root, enemyConfig.Art, Color.white,
+        var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
+            new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(640f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa)), true);
+        _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
+
+        // 怪物立绘（右侧，脚底贴地）
+        var enemyArt = CreateImage("怪物立绘", root, enemyConfig.Art, Color.white,
             new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(-360f, 470f), new Vector2(460f, 540f), true);
+            new Vector2(-470f, ArtBottomY), FitArtSize(enemyConfig.Art), true);
+        _enemyAnimator = AttachAnimator(enemyArt.gameObject, monsterCtrl);
 
         // 顶部：两名玩家血条 / 名字 / 能量 / 格挡（各自对应正下方的立绘）
         var p1Bar = CreateHpBar(root, "玩家1血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(240f, -60f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
+            new Vector2(280f, -60f), new Vector2(280f, 40f), out _p1HpFill, out _p1HpText);
         CreateLabel(p1Bar.rectTransform, "玩家1名", "玩家1 · 缇亚", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
             new Color(1f, 0.88f, 0.55f));
-        _p1EnergyText = CreateLabel(root, "玩家1能量", "", new Vector2(0f, 1f), new Vector2(240f, -115f), new Vector2(260f, 32f), 20f,
+        _p1EnergyText = CreateLabel(root, "玩家1能量", "", new Vector2(0f, 1f), new Vector2(280f, -115f), new Vector2(260f, 32f), 20f,
             new Color(0.95f, 0.9f, 0.75f));
-        _p1BlockText = CreateLabel(root, "玩家1格挡", "", new Vector2(0f, 1f), new Vector2(240f, -145f), new Vector2(260f, 28f), 18f,
+        _p1BlockText = CreateLabel(root, "玩家1格挡", "", new Vector2(0f, 1f), new Vector2(280f, -145f), new Vector2(260f, 28f), 18f,
             new Color(0.75f, 0.88f, 1f));
 
         var p2Bar = CreateHpBar(root, "玩家2血条", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(560f, -60f), new Vector2(280f, 40f), out _p2HpFill, out _p2HpText);
+            new Vector2(640f, -60f), new Vector2(280f, 40f), out _p2HpFill, out _p2HpText);
         CreateLabel(p2Bar.rectTransform, "玩家2名", "玩家2 · 钥鸦", new Vector2(0f, 30f), new Vector2(260f, 30f), 22f,
             new Color(1f, 0.88f, 0.55f));
-        _p2EnergyText = CreateLabel(root, "玩家2能量", "", new Vector2(0f, 1f), new Vector2(560f, -115f), new Vector2(260f, 32f), 20f,
+        _p2EnergyText = CreateLabel(root, "玩家2能量", "", new Vector2(0f, 1f), new Vector2(640f, -115f), new Vector2(260f, 32f), 20f,
             new Color(0.95f, 0.9f, 0.75f));
-        _p2BlockText = CreateLabel(root, "玩家2格挡", "", new Vector2(0f, 1f), new Vector2(560f, -145f), new Vector2(260f, 28f), 18f,
+        _p2BlockText = CreateLabel(root, "玩家2格挡", "", new Vector2(0f, 1f), new Vector2(640f, -145f), new Vector2(260f, 28f), 18f,
             new Color(0.75f, 0.88f, 1f));
 
         // 顶部：怪物血条与名称、意图
         var enemyBar = CreateHpBar(root, "怪物血条", new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(-360f, -60f), new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
+            new Vector2(-470f, -60f), new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
         _enemyNameText = CreateLabel(enemyBar.rectTransform, "怪物名", enemyConfig.Name,
             new Vector2(0f, 32f), new Vector2(360f, 32f), 24f, new Color(1f, 0.55f, 0.45f));
-        _intentText = CreateLabel(root, "怪物意图", "", new Vector2(1f, 1f), new Vector2(-360f, -150f), new Vector2(520f, 60f), 24f,
+        _intentText = CreateLabel(root, "怪物意图", "", new Vector2(1f, 1f), new Vector2(-470f, -150f), new Vector2(520f, 60f), 24f,
             new Color(1f, 0.78f, 0.4f));
 
-        // 中间：回合文本 / 战斗日志（位于两名玩家与怪物之间的空隙，不遮挡任何立绘）
-        _turnText = CreateLabel(root, "回合文本", "", new Vector2(0f, 1f), new Vector2(1020f, -60f), new Vector2(360f, 44f), 28f,
+        // 中间：回合文本 / 战斗日志
+        _turnText = CreateLabel(root, "回合文本", "", new Vector2(0f, 1f), new Vector2(1050f, -60f), new Vector2(300f, 44f), 28f,
             new Color(0.95f, 0.9f, 0.75f));
         var logGo = new GameObject("战斗日志", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
         logGo.transform.SetParent(root, false);
@@ -139,11 +165,11 @@ public class CoopBattleScreen : MonoBehaviour
         logRt.anchorMin = new Vector2(0f, 1f);
         logRt.anchorMax = new Vector2(0f, 1f);
         logRt.pivot = new Vector2(0f, 1f);
-        logRt.anchoredPosition = new Vector2(760f, -190f);
-        logRt.sizeDelta = new Vector2(540f, 340f);
+        logRt.anchoredPosition = new Vector2(830f, -190f);
+        logRt.sizeDelta = new Vector2(440f, 320f);
         _logText = logGo.GetComponent<TextMeshProUGUI>();
         ApplyFont(_logText);
-        _logText.fontSize = 20f;
+        _logText.fontSize = 18f;
         _logText.color = new Color(0.92f, 0.9f, 0.82f);
         _logText.alignment = TextAlignmentOptions.TopLeft;
         _logText.enableWordWrapping = true;
@@ -151,12 +177,17 @@ public class CoopBattleScreen : MonoBehaviour
 
         // 结束回合按钮
         var endTurn = CreateButton(root, "结束回合", "结束回合", new Vector2(1f, 0f),
-            new Vector2(-140f, 300f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
+            new Vector2(-140f, 210f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
         endTurn.onClick.AddListener(() => _session.EndTurn());
 
-        // 两行手牌区：上行玩家2，下行玩家1（都在立绘下方，不遮挡两名玩家）
-        _p2HandRoot = CreateHandContainer(root, "玩家2手牌", "玩家2 · 钥鸦 手牌", new Vector2(0f, 0f), 225f);
-        _p1HandRoot = CreateHandContainer(root, "玩家1手牌", "玩家1 · 缇亚 手牌", new Vector2(0f, 0f), 5f);
+        // 只显示本机玩家的一行手牌（位置、扇形排布与其他模式一致）
+        _handRoot = CreateRect("手牌区", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(0f, 30f), new Vector2(1500f, 320f));
+        _handRoot.pivot = new Vector2(0.5f, 0f);
+
+        // 对方手牌数量提示（不显示具体卡牌，只提示张数）
+        _opponentHandHint = CreateLabel(root, "对手手牌提示", "", new Vector2(0f, 1f),
+            new Vector2(460f, -175f), new Vector2(300f, 32f), 18f, new Color(0.85f, 0.82f, 0.72f));
 
         // 结果面板
         _resultPanel = CreateResultPanel(root);
@@ -165,13 +196,89 @@ public class CoopBattleScreen : MonoBehaviour
         RefreshAll();
     }
 
-    private RectTransform CreateHandContainer(RectTransform root, string name, string label, Vector2 anchor, float bottomY)
+    private RuntimeAnimatorController FindController(string objectName)
     {
-        var hand = CreateRect(name, root, anchor, anchor, new Vector2(960f, bottomY + 105f), new Vector2(1700f, 220f));
-        var title = CreateLabel(hand, name + "标签", label, new Vector2(-700f, 95f), new Vector2(320f, 36f), 22f,
-            new Color(1f, 0.88f, 0.55f));
-        title.alignment = TextAlignmentOptions.MidlineLeft;
-        return hand;
+        var go = GameObject.Find(objectName);
+        if (go == null) return null;
+        var animator = go.GetComponent<Animator>();
+        return animator != null ? animator.runtimeAnimatorController : null;
+    }
+
+    private BattleCharacterAnimator AttachAnimator(GameObject go, RuntimeAnimatorController controller)
+    {
+        var animator = go.AddComponent<Animator>();
+        if (controller != null) animator.runtimeAnimatorController = controller;
+        var charAnim = go.AddComponent<BattleCharacterAnimator>();
+        charAnim.animator = animator;
+        charAnim.image = go.GetComponent<Image>();
+        return charAnim;
+    }
+
+    private Vector2 FitArtSize(Sprite sprite)
+    {
+        if (sprite == null) return new Vector2(ArtHeight * 0.7f, ArtHeight);
+        float aspect = sprite.rect.width / Mathf.Max(1f, sprite.rect.height);
+        return new Vector2(ArtHeight * aspect, ArtHeight);
+    }
+
+    private void EnqueueAnim(AnimEvent ev)
+    {
+        _animQueue.Enqueue(ev);
+        if (!_isAnimating) StartCoroutine(ProcessAnimQueue());
+    }
+
+    private IEnumerator ProcessAnimQueue()
+    {
+        _isAnimating = true;
+        while (_animQueue.Count > 0)
+        {
+            AnimEvent ev = _animQueue.Dequeue();
+            if (!ev.enemyAttack)
+                yield return StartCoroutine(PlayPlayerAttackSequence(ev.playerIndex, ev.targetHurt));
+            else
+                yield return StartCoroutine(PlayEnemyAttackSequence(ev.playerIndex, ev.targetHurt));
+            if (_animQueue.Count > 0) yield return new WaitForSeconds(EventGap);
+        }
+        _isAnimating = false;
+    }
+
+    private IEnumerator PlayPlayerAttackSequence(int playerIndex, bool targetHurt)
+    {
+        var attacker = playerIndex >= 0 && playerIndex < 2 ? _playerAnimators[playerIndex] : null;
+        if (attacker != null) attacker.PlayAttack();
+
+        yield return new WaitForSeconds(HitFrameDelay);
+
+        if (targetHurt)
+        {
+            if (_hitFeedback != null) _hitFeedback.PlayHitFeedback();
+            if (_enemyAnimator != null)
+            {
+                yield return new WaitForSeconds(HurtDelay);
+                _enemyAnimator.PlayHurt();
+            }
+        }
+
+        if (attacker != null) yield return new WaitUntil(() => !attacker.isAttacking);
+        else yield return new WaitForSeconds(0.1f);
+    }
+
+    private IEnumerator PlayEnemyAttackSequence(int targetIndex, bool targetHurt)
+    {
+        if (_enemyAnimator != null) _enemyAnimator.PlayAttack();
+
+        yield return new WaitForSeconds(HitFrameDelay);
+
+        if (_hitFeedback != null) _hitFeedback.PlayHitFeedback();
+
+        if (targetHurt && targetIndex >= 0 && targetIndex < 2 && _playerAnimators[targetIndex] != null)
+        {
+            yield return new WaitForSeconds(HurtDelay);
+            _playerAnimators[targetIndex].PlayHurt();
+        }
+
+        if (_enemyAnimator != null) yield return new WaitUntil(() => !_enemyAnimator.isAttacking);
+        else yield return new WaitForSeconds(0.1f);
     }
 
     private GameObject CreateResultPanel(RectTransform root)
@@ -223,65 +330,63 @@ public class CoopBattleScreen : MonoBehaviour
         _intentText.text = "怪物意图：随机攻击 " + targetName + "  " + _session.IntentDamage + " 伤害";
         _logText.text = string.Join("\n", _logLines);
 
-        RebuildHand(_p1HandRoot, _p1HandViews, 0, p1);
-        RebuildHand(_p2HandRoot, _p2HandViews, 1, p2);
+        // 只显示本机玩家的手牌，对方仅提示手牌张数
+        CoopBattleSession.CoopPlayer local = _session.GetPlayer(_localPlayerIndex);
+        CoopBattleSession.CoopPlayer opponent = _session.GetPlayer(1 - _localPlayerIndex);
+        if (_opponentHandHint != null)
+            _opponentHandHint.text = "队友手牌：" + (opponent == null ? 0 : opponent.Hand.Count) + " 张";
+        RebuildHand(local);
     }
 
-    private void RebuildHand(RectTransform root, List<GameObject> cache, int playerIndex, CoopBattleSession.CoopPlayer player)
+    private void RebuildHand(CoopBattleSession.CoopPlayer player)
     {
-        for (int i = cache.Count - 1; i >= 0; i--)
+        for (int i = _handViews.Count - 1; i >= 0; i--)
         {
-            if (cache[i] != null) Destroy(cache[i]);
+            if (_handViews[i] != null) Destroy(_handViews[i]);
         }
-        cache.Clear();
-        if (root == null || player == null || player.IsDown) return;
+        _handViews.Clear();
+        if (_handRoot == null || player == null || player.IsDown) return;
 
         int count = player.Hand.Count;
-        float spread = Mathf.Min(160f, 1500f / Mathf.Max(1, count));
+        float spread = Mathf.Min(190f, 1450f / Mathf.Max(1, count));
         for (int i = 0; i < count; i++)
         {
             CardInstance card = player.Hand[i];
+            float t = count <= 1 ? 0f : (i / (float)(count - 1)) * 2f - 1f;
             float x = (i - (count - 1) * 0.5f) * spread;
-            var go = CreateCard(root, card, x, playerIndex, _session.CanPlay(playerIndex, card));
-            cache.Add(go);
+            float y = -26f - Mathf.Abs(t) * 26f;
+            float rotation = t * 8f;
+            var go = CreateHandCardObject(card, x, y, rotation, _session.CanPlay(_localPlayerIndex, card));
+            _handViews.Add(go);
         }
     }
 
-    private GameObject CreateCard(RectTransform root, CardInstance card, float x, int playerIndex, bool playable)
+    /// <summary>与单人 BattleScreen 相同的手牌GameObject结构，复用 BattleCardView 的卡面与悬停效果。</summary>
+    private GameObject CreateHandCardObject(CardInstance card, float x, float y, float rotation, bool playable)
     {
-        var go = new GameObject("卡_" + card.Def.DisplayName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-        go.transform.SetParent(root, false);
-        var rt = (RectTransform)go.transform;
-        rt.anchorMin = new Vector2(0.5f, 0.5f);
-        rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(x, 0f);
-        rt.sizeDelta = new Vector2(CardWidth, CardHeight);
+        var go = new GameObject("Card_" + card.Def.DisplayName, typeof(RectTransform));
+        go.layer = _handRoot.gameObject.layer;
+        var rect = (RectTransform)go.transform;
+        rect.SetParent(_handRoot, false);
+        rect.anchorMin = new Vector2(0.5f, 0f);
+        rect.anchorMax = new Vector2(0.5f, 0f);
+        rect.pivot = new Vector2(0.5f, 0f);
+        rect.sizeDelta = new Vector2(CardWidth, CardHeight);
 
-        var img = go.GetComponent<Image>();
-        img.sprite = card.Def.Art;
-        img.preserveAspect = true;
-        img.color = playable ? Color.white : new Color(0.6f, 0.6f, 0.6f, 0.7f);
+        var image = go.AddComponent<Image>();
+        image.preserveAspect = true;
 
-        var btn = go.GetComponent<Button>();
-        btn.targetGraphic = img;
-        btn.transition = Selectable.Transition.None;
-        btn.onClick.AddListener(() => _session.PlayCard(playerIndex, card));
-
-        var cost = CreateLabel(go.transform, "费用", card.Def.Cost.ToString(), new Vector2(-58f, 82f),
-            new Vector2(34f, 34f), 22f, Color.white);
-        cost.alignment = TextAlignmentOptions.Center;
-
-        var name = CreateLabel(go.transform, "卡名", card.Def.DisplayName, new Vector2(0f, -84f),
-            new Vector2(140f, 32f), 18f, new Color(1f, 0.94f, 0.8f));
-        name.alignment = TextAlignmentOptions.Center;
+        var view = go.AddComponent<BattleCardView>();
+        view.InitializeCoop(card, card.Def.Art, c => _session.PlayCard(_localPlayerIndex, c),
+            new Vector2(x, y), rotation, playable);
+        view.SetBaseRotation(rotation);
         return go;
     }
 
     private void AppendLog(string message)
     {
         _logLines.Add(message);
-        while (_logLines.Count > 10) _logLines.RemoveAt(0);
+        while (_logLines.Count > 7) _logLines.RemoveAt(0);
         if (_logText != null) _logText.text = string.Join("\n", _logLines);
     }
 
@@ -306,6 +411,19 @@ public class CoopBattleScreen : MonoBehaviour
         if (_font != null) text.font = _font;
     }
 
+    private static Sprite _hpFillSprite;
+    private static Sprite GetHpFillSprite()
+    {
+        if (_hpFillSprite == null)
+        {
+            var tex = new Texture2D(1, 1);
+            tex.SetPixel(0, 0, Color.white);
+            tex.Apply();
+            _hpFillSprite = Sprite.Create(tex, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+        }
+        return _hpFillSprite;
+    }
+
     private Image CreateHpBar(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax,
         Vector2 position, Vector2 size, out Image fill, out TMP_Text label)
     {
@@ -319,6 +437,7 @@ public class CoopBattleScreen : MonoBehaviour
         fillRt.offsetMin = new Vector2(2f, 2f);
         fillRt.offsetMax = new Vector2(-2f, -2f);
         fill = fillGo.GetComponent<Image>();
+        fill.sprite = GetHpFillSprite();
         fill.color = new Color(0.72f, 0.13f, 0.13f, 1f);
         fill.type = Image.Type.Filled;
         fill.fillMethod = Image.FillMethod.Horizontal;

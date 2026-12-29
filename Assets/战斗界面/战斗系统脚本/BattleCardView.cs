@@ -16,11 +16,14 @@ public class BattleCardView : MonoBehaviour, IPointerEnterHandler, IPointerExitH
     private Vector3 _baseScale = Vector3.one;
     private bool _hovered;
     private BattleScreen _screen;
+    /// <summary>通用出牌回调：双人合作等模式不依赖 BattleScreen 时使用。</summary>
+    public System.Action<CardInstance> onCardClick;
 
     public void Initialize(CardInstance card, Sprite art, BattleScreen screen, Vector2 position, float rotation, bool playable)
     {
         Card = card;
         _screen = screen;
+        onCardClick = null;
         _rect = (RectTransform)transform;
 
         var image = GetComponent<Image>();
@@ -58,9 +61,35 @@ public class BattleCardView : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         transform.localScale = _baseScale;
     }
 
+    /// <summary>不依赖 BattleScreen 的初始化（供双人合作战斗复用同一套卡面与悬停交互）。</summary>
+    public void InitializeCoop(CardInstance card, Sprite art, System.Action<CardInstance> onClick,
+        Vector2 position, float rotation, bool playable)
+    {
+        Card = card;
+        _screen = null;
+        onCardClick = onClick;
+        _rect = (RectTransform)transform;
+
+        var image = GetComponent<Image>();
+        image.sprite = art;
+        image.preserveAspect = true;
+        image.raycastTarget = true;
+        image.color = playable ? Color.white : new Color(0.75f, 0.75f, 0.75f, 1f);
+
+        var button = GetComponent<Button>();
+        if (button != null) button.interactable = true;
+
+        _rect.anchoredPosition = position;
+        _rect.localEulerAngles = new Vector3(0f, 0f, rotation);
+        _baseRotation = rotation;
+        _basePosition = position;
+        _baseScale = Vector3.one;
+    }
+
     public void OnPointerClick(PointerEventData eventData)
     {
         if (_screen != null) _screen.OnCardClicked(this);
+        else if (onCardClick != null) onCardClick(Card);
     }
 
     private float _baseRotation;
