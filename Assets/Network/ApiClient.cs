@@ -658,4 +658,64 @@ public class ApiClient : MonoBehaviour
         if (!string.IsNullOrEmpty(networkError)) return "请求失败（HTTP " + responseCode + "）：" + networkError;
         return "请求失败（HTTP " + responseCode + "）";
     }
+
+    // ========== 双人房间接口（需要服务器支持） ==========
+
+    [Serializable]
+    public class CreateRoomResponse
+    {
+        public string roomId;
+    }
+
+    [Serializable]
+    public class JoinRoomResponse
+    {
+        public bool success;
+        public string player2Name;
+        public string message;
+    }
+
+    [Serializable]
+    public class RoomState
+    {
+        public int turn;
+        public int p1Hp;
+        public int p1MaxHp;
+        public int p2Hp;
+        public int p2MaxHp;
+        public int enemyHp;
+        public int enemyMaxHp;
+        public int p1Energy;
+        public int p2Energy;
+        public string lastAction;
+        public string whoseTurn;
+    }
+
+    /// <summary>创建房间，返回房间号</summary>
+    public void CreateRoom(Action<string> onOk, Action<string> onError)
+    {
+        StartCoroutine(Send<CreateRoomResponse>("POST", "/api/room/create", "{}",
+            r => onOk(r.roomId), onError));
+    }
+
+    /// <summary>加入房间</summary>
+    public void JoinRoom(string roomId, Action<JoinRoomResponse> onOk, Action<string> onError)
+    {
+        string json = "{\"roomId\":\"" + roomId + "\"}";
+        StartCoroutine(Send<JoinRoomResponse>("POST", "/api/room/join", json, onOk, onError));
+    }
+
+    /// <summary>获取房间状态（轮询）</summary>
+    public void GetRoomState(string roomId, Action<RoomState> onOk, Action<string> onError)
+    {
+        StartCoroutine(Send<RoomState>("GET", "/api/room/state?id=" + roomId, null, onOk, onError));
+    }
+
+    /// <summary>提交出牌动作</summary>
+    public void SubmitAction(string roomId, string cardId, Action onOk, Action<string> onError)
+    {
+        string json = "{\"roomId\":\"" + roomId + "\",\"cardId\":\"" + cardId + "\"}";
+        StartCoroutine(Send<EmptyResponse>("POST", "/api/room/action", json,
+            _ => onOk(), onError));
+    }
 }

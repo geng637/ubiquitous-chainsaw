@@ -40,11 +40,16 @@ public class ModeSelectScreenController : MonoBehaviour
 
     public void SelectRanked() { SelectMode("无限"); }
 
-    /// <summary>联机按钮：进入双人 PVE 场景。</summary>
+    /// <summary>联机按钮：弹出邀请好友面板（创建/加入房间）。</summary>
     public void SelectPVE()
     {
-        Debug.Log("[ModeSelect] 进入双人 PVE");
-        SceneJumpController.JumpToScene(PvesceneName);
+        if (!ApiClient.Instance.IsLoggedIn)
+        {
+            LoginScreen.Show();
+            return;
+        }
+        Debug.Log("[ModeSelect] 弹出邀请好友面板");
+        RoomPanel.Show();
     }
 
     /// <summary>右上角排行榜入口：进入独立的排行榜场景。</summary>
