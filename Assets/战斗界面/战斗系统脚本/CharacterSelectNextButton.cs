@@ -34,18 +34,34 @@ public class CharacterSelectNextButton : MonoBehaviour
         }
 
         BattleCharacter selectedCharacter;
+        string charName;
+        string spritePath;
         switch (switcher.CurrentIndex)
         {
             case 0:
                 selectedCharacter = BattleCharacter.YaYa;
+                charName = "开锁人·钥鸦";
+                spritePath = "Assets/双人pve/角色卡_开锁人钥鸦_三角底.png";
                 break;
             case 1:
                 selectedCharacter = BattleCharacter.Tia;
+                charName = "提灯人·缇亚";
+                spritePath = "Assets/双人pve/角色卡_提灯人缇亚_三角底.png";
                 break;
             default:
                 Debug.LogWarning("[CharacterSelectNextButton] 该角色尚未开放。");
                 ShowStatus("该角色尚未开放");
                 return;
+        }
+
+        // 如果是从双人 PVE 跳转过来的 → 跳回双人 PVE 场景，不创建对局
+        if (PveRunState.PendingSlot >= 0)
+        {
+            PveRunState.SelectedCharacterName = charName;
+            PveRunState.SelectedCharacterSpritePath = spritePath;
+            Debug.Log("[CharacterSelectNextButton] 双人PVE模式：返回双人PVE，角色=" + charName);
+            SceneManager.LoadScene("双人PVE");
+            return;
         }
 
         if (!ApiClient.Instance.IsLoggedIn)
@@ -139,5 +155,16 @@ public class CharacterSelectNextButton : MonoBehaviour
         }
         _statusText.text = message ?? string.Empty;
         _statusText.gameObject.SetActive(!string.IsNullOrEmpty(message));
+    }
+
+    /// <summary>双人PVE 模式下的返回按钮 → 回到双人PVE（不保存选中角色）</summary>
+    public void BackToPveLobby()
+    {
+        if (PveRunState.PendingSlot >= 0)
+        {
+            Debug.Log("[CharacterSelectNextButton] 双人PVE模式：返回双人PVE大厅（未选中角色）");
+            PveRunState.PendingSlot = -1;
+            SceneManager.LoadScene("双人PVE");
+        }
     }
 }

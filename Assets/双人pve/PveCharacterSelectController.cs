@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -6,7 +5,13 @@ namespace UbiquitousChainsaw
 {
     /// <summary>
     /// 双人 PVE 选人界面控制器。
-    /// 中间两个未知角色卡（Player1 / Player2），下方「选择」按钮弹出角色列表，选中后替换未知卡。
+    /// 左侧 Player1（房主）：点选择按钮 → 跳转到 CharacterSelect 场景选人 → 返回填充
+    /// 右侧 Player2（联机玩家）：等待远程玩家选择，本地不操作
+    /// 
+    /// 准备/前进逻辑：
+    /// - 房主选完 Player1 → 房主准备按钮可用
+    /// - 联机玩家选完 Player2（本地模拟）→ 联机玩家准备按钮可用
+    /// - 两人都点准备 → 前进按钮可用 → 点击进地图
     /// </summary>
     public class PveCharacterSelectController : MonoBehaviour
     {
@@ -17,31 +22,24 @@ namespace UbiquitousChainsaw
         [Header("未知角色卡 Sprite")]
         public Sprite UnknownSprite;
 
-        [Header("可选角色列表")]
-        public List<CharacterOption> Characters = new List<CharacterOption>();
-
         [Header("选择按钮（下方）")]
         public Button SelectButton;
 
-        [Header("开始按钮（选人完成后启用）")]
-        public Button StartButton;
+        [Header("准备按钮（两个玩家各一个）")]
+        public Button Player1ReadyButton;
+        public Button Player2ReadyButton;
 
-        [Header("角色选择弹窗（默认隐藏）")]
-        public GameObject SelectPanel;
+        [Header("开始按钮（两人都准备后启用）")]
+        public Button StartButton;
 
         [Header("玩家名字显示（选中角色后显示，空则不显示）")]
         public Text Player1NameText;
         public Text Player2NameText;
 
-        private int _nextSlotIndex = 0; // 0 = Player1, 1 = Player2, 2 = 满
-
-        [System.Serializable]
-        public class CharacterOption
-        {
-            public string Name;
-            public Sprite Sprite;
-            public Button Button;
-        }
+        private bool _player1Ready = false;
+        private bool _player2Ready = false;
+        private bool _player1Selected = false;
+        private bool _player2Selected = false;
 
         private void Start()
         {
@@ -49,70 +47,110 @@ namespace UbiquitousChainsaw
             if (Player1Slot != null && UnknownSprite != null) Player1Slot.sprite = UnknownSprite;
             if (Player2Slot != null && UnknownSprite != null) Player2Slot.sprite = UnknownSprite;
 
-            // 隐藏弹窗
-            if (SelectPanel != null) SelectPanel.SetActive(false);
+            // 初始禁用准备按钮和开始按钮
+            if (Player1ReadyButton != null) Player1ReadyButton.interactable = false;
+            if (Player2ReadyButton != null) Player2ReadyButton.interactable = false;
+            if (StartButton != null) StartButton.interactable = false;
 
-            // 绑定选择按钮 → 打开弹窗
-            if (SelectButton != null)
-                SelectButton.onClick.AddListener(OpenSelectPanel);
-
-            // 绑定弹窗里的角色按钮
-            for (int i = 0; i < Characters.Count; i++)
-            {
-                int idx = i;
-                if (Characters[i].Button != null)
-                    Characters[i].Button.onClick.AddListener(() => OnCharacterSelected(idx));
-            }
+            // 检查是否是从 CharacterSelect 返回（带选中角色数据）
+            ApplyPendingSelection();
         }
 
-        /// <summary>打开角色选择弹窗</summary>
-        public void OpenSelectPanel()
+        /// <summary>跳转到独立的 CharacterSelect 场景选人（房主只选 Player1）</summary>
+        public void JumpToCharacterSelect()
         {
-            if (_nextSlotIndex > 1)
+            // 房主已选完，不再跳转
+            if (_player1Selected)
             {
-                Debug.Log("[PVE选人] 两个槽位已满，请先清空");
-                return;
-            }
-            if (SelectPanel != null) SelectPanel.SetActive(true);
-        }
-
-        /// <summary>关闭角色选择弹窗</summary>
-        public void CloseSelectPanel()
-        {
-            if (SelectPanel != null) SelectPanel.SetActive(false);
-        }
-
-        /// <summary>从弹窗里选中角色 → 替换下一个未知槽位</summary>
-        public void OnCharacterSelected(int index)
-        {
-            if (_nextSlotIndex > 1)
-            {
-                Debug.Log("[PVE选人] 两个槽位已满");
+                Debug.Log("[PVE选人] 房主已选完 Player1");
                 return;
             }
 
-            var opt = Characters[index];
-            if (opt == null || opt.Sprite == null) return;
+            // 记录要填充的槽位（固定为 0 = Player1）
+            PveRunState.PendingSlot = 0;
+            Debug.Log("[PVE选人] 房主跳转 CharacterSelect 选 Player1");
 
-            if (_nextSlotIndex == 0 && Player1Slot != null)
+            // 跳转到选人场景
+            SceneJumpController.JumpToScene("CharacterSelect");
+        }
+
+        /// <summary>从 CharacterSelect 返回后，应用选中的角色到对应槽位</summary>
+        private void ApplyPendingSelection()
+        {
+            if (PveRunState.PendingSlot < 0 || string.IsNullOrEmpty(PveRunState.SelectedCharacterName))
+                return;
+
+            int slot = PveRunState.PendingSlot;
+            string charName = PveRunState.SelectedCharacterName;
+            string spritePath = PveRunState.SelectedCharacterSpritePath;
+
+            // 根据角色名加载对应 sprite
+            Sprite charSprite = null;
+            if (!string.IsNullOrEmpty(spritePath))
+                charSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+
+            if (slot == 0 && Player1Slot != null)
             {
-                Player1Slot.sprite = opt.Sprite;
-                if (Player1NameText != null) Player1NameText.text = opt.Name;
-                Debug.Log("[PVE选人] Player1 = " + opt.Name);
-                _nextSlotIndex = 1;
+                if (charSprite != null) Player1Slot.sprite = charSprite;
+                if (Player1NameText != null) Player1NameText.text = charName;
+                _player1Selected = true;
+                Debug.Log("[PVE选人] Player1 = " + charName);
+
+                // 房主选完 → 房主准备按钮可用
+                if (Player1ReadyButton != null) Player1ReadyButton.interactable = true;
             }
-            else if (_nextSlotIndex == 1 && Player2Slot != null)
+            else if (slot == 1 && Player2Slot != null)
             {
-                Player2Slot.sprite = opt.Sprite;
-                if (Player2NameText != null) Player2NameText.text = opt.Name;
-                Debug.Log("[PVE选人] Player2 = " + opt.Name);
-                _nextSlotIndex = 2;
+                if (charSprite != null) Player2Slot.sprite = charSprite;
+                if (Player2NameText != null) Player2NameText.text = charName;
+                _player2Selected = true;
+                Debug.Log("[PVE选人] Player2 = " + charName);
 
-                // 两个都选完 → 启用开始按钮
-                if (StartButton != null) StartButton.interactable = true;
+                // 联机玩家选完 → 联机玩家准备按钮可用
+                if (Player2ReadyButton != null) Player2ReadyButton.interactable = true;
             }
 
-            CloseSelectPanel();
+            // 清空跨场景数据
+            PveRunState.Reset();
+        }
+
+        /// <summary>房主准备按钮点击</summary>
+        public void OnPlayer1Ready()
+        {
+            if (!_player1Selected) return;
+
+            _player1Ready = !_player1Ready;
+            UpdateReadyButtonVisual(Player1ReadyButton, _player1Ready);
+            CheckAllReady();
+        }
+
+        /// <summary>联机玩家准备按钮点击（本地模拟，实际由网络同步触发）</summary>
+        public void OnPlayer2Ready()
+        {
+            if (!_player2Selected) return;
+
+            _player2Ready = !_player2Ready;
+            UpdateReadyButtonVisual(Player2ReadyButton, _player2Ready);
+            CheckAllReady();
+        }
+
+        /// <summary>更新准备按钮视觉（绿色=已准备，白色=未准备）</summary>
+        private void UpdateReadyButtonVisual(Button btn, bool ready)
+        {
+            if (btn == null) return;
+            var img = btn.GetComponent<Image>();
+            if (img != null)
+            {
+                img.color = ready ? new Color(0.3f, 0.85f, 0.35f, 1f) : Color.white;
+            }
+        }
+
+        /// <summary>检查两人是否都准备，启用/禁用前进按钮</summary>
+        private void CheckAllReady()
+        {
+            if (StartButton == null) return;
+            StartButton.interactable = _player1Ready && _player2Ready;
+            Debug.Log("[PVE选人] Player1Ready=" + _player1Ready + " Player2Ready=" + _player2Ready + " StartButton=" + StartButton.interactable);
         }
 
         /// <summary>清空两个槽位（重新选择）</summary>
@@ -122,9 +160,22 @@ namespace UbiquitousChainsaw
             if (Player2Slot != null && UnknownSprite != null) Player2Slot.sprite = UnknownSprite;
             if (Player1NameText != null) Player1NameText.text = "";
             if (Player2NameText != null) Player2NameText.text = "";
-            _nextSlotIndex = 0;
 
-            // 清空后开始按钮重新禁用，避免上一局遗留状态
+            _player1Selected = false;
+            _player2Selected = false;
+            _player1Ready = false;
+            _player2Ready = false;
+
+            if (Player1ReadyButton != null)
+            {
+                Player1ReadyButton.interactable = false;
+                UpdateReadyButtonVisual(Player1ReadyButton, false);
+            }
+            if (Player2ReadyButton != null)
+            {
+                Player2ReadyButton.interactable = false;
+                UpdateReadyButtonVisual(Player2ReadyButton, false);
+            }
             if (StartButton != null) StartButton.interactable = false;
         }
 
