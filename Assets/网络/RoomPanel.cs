@@ -33,6 +33,7 @@ public class RoomPanel : MonoBehaviour
 
     private TextMeshProUGUI _statusText;
     private TMP_InputField _joinInput;
+    private Button _startBtn;
 
     private void BuildUI()
     {
@@ -88,13 +89,15 @@ public class RoomPanel : MonoBehaviour
         var joinBtn = CreateButton(box.transform, "JoinBtn", "加入房间", new Vector2(0, -160), new Color(0.45f, 0.30f, 0.16f, 1f));
         joinBtn.onClick.AddListener(OnJoinRoom);
 
-        // 开始选人按钮（好友加入后手动点）
+        // 开始选人按钮（好友加入后手动点，默认禁用）
         var startBtn = CreateButton(box.transform, "StartBtn", "好友已加入，开始选人", new Vector2(0, -250), new Color(0.2f, 0.5f, 0.3f, 1f));
+        startBtn.interactable = false; // 默认禁用
         startBtn.onClick.AddListener(() =>
         {
             Destroy(gameObject);
             UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
         });
+        _startBtn = startBtn;
     }
 
     private void OnCreateRoom()
@@ -124,8 +127,14 @@ public class RoomPanel : MonoBehaviour
             ApiClient.Instance.GetRoomState(roomId, state =>
             {
                 gotResponse = true;
-                Debug.Log("[RoomPanel] 轮询 #" + pollCount + " 成功: p2Hp=" + (state == null ? "null" : state.p2Hp.ToString()));
-                if (state != null && state.p2Hp > 0)
+                int playerCount = state == null ? 0 : state.playerCount;
+                if (state != null && state.players != null && state.players.Count > playerCount)
+                    playerCount = state.players.Count;
+                Debug.Log("[RoomPanel] 轮询 #" + pollCount + " 成功: playerCount=" + playerCount
+                    + " status=" + (state == null ? "null" : state.status)
+                    + " p2Hp=" + (state == null ? "null" : state.p2Hp.ToString()));
+                // 服务端用 playerCount / players 表示房间人数；p2Hp 仅作旧版兼容
+                if (state != null && (playerCount >= 2 || state.p2Hp > 0))
                 {
                     joined = true;
                 }
@@ -138,6 +147,7 @@ public class RoomPanel : MonoBehaviour
             if (joined)
             {
                 _statusText.text = "好友已加入！请选择角色...";
+                if (_startBtn != null) _startBtn.interactable = true;
                 Debug.Log("[RoomPanel] 检测到好友加入，跳到选人界面");
                 yield return new WaitForSeconds(1.5f);
                 Destroy(gameObject);

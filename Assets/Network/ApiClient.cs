@@ -676,8 +676,36 @@ public class ApiClient : MonoBehaviour
     }
 
     [Serializable]
+    public class RoomPlayerDto
+    {
+        public int id;
+        public int userId;
+        public string username;
+        public string nickname;
+        public string name;
+        public int seat;
+        public bool host;
+        public string character;
+    }
+
+    [Serializable]
     public class RoomState
     {
+        // 服务端 /api/room/state 实际返回的字段
+        public bool success;
+        public string roomId;
+        public string status;
+        public bool started;
+        public int maxPlayers;
+        public int playerCount;
+        public int hostId;
+        public List<RoomPlayerDto> players;
+        public string p1Character;
+        public string p2Character;
+        public int version;
+        public int actionSeq;
+
+        // 兼容旧版战斗房间状态字段（当前服务端不再返回，保留以免其他引用报错）
         public int turn;
         public int p1Hp;
         public int p1MaxHp;
