@@ -87,7 +87,11 @@ namespace UbiquitousChainsaw
             // 根据角色名加载对应 sprite
             Sprite charSprite = null;
             if (!string.IsNullOrEmpty(spritePath))
+            {
+#if UNITY_EDITOR
                 charSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+#endif
+            }
 
             if (slot == 0 && Player1Slot != null)
             {

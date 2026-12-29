@@ -99,10 +99,37 @@ public class RoomPanel : MonoBehaviour
         ApiClient.Instance.CreateRoom(roomId =>
         {
             _statusText.text = "房间号: " + roomId + "\n等待好友加入...";
+            // 开始轮询房间状态
+            StartCoroutine(PollRoomState(roomId));
         }, err =>
         {
             _statusText.text = "创建失败: " + err;
         });
+    }
+
+    private System.Collections.IEnumerator PollRoomState(string roomId)
+    {
+        while (true)
+        {
+            yield return new WaitForSeconds(2f);
+            bool joined = false;
+            ApiClient.Instance.GetRoomState(roomId, state =>
+            {
+                if (state != null && state.p2Hp > 0)
+                {
+                    joined = true;
+                }
+            }, err => { });
+            yield return new WaitUntil(() => joined);
+            if (joined)
+            {
+                _statusText.text = "好友已加入！请选择角色...";
+                yield return new WaitForSeconds(1.5f);
+                Destroy(gameObject);
+                UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
+                yield break;
+            }
+        }
     }
 
     private void OnJoinRoom()
@@ -118,7 +145,9 @@ public class RoomPanel : MonoBehaviour
         {
             if (resp.success)
             {
-                _statusText.text = "已加入 " + resp.player2Name + " 的房间";
+                _statusText.text = "已加入 " + resp.player2Name + " 的房间\n请选择角色...";
+                // 1.5 秒后跳到选人界面
+                StartCoroutine(JoinAndGoToSelect());
             }
             else
             {
@@ -128,6 +157,13 @@ public class RoomPanel : MonoBehaviour
         {
             _statusText.text = "加入失败: " + err;
         });
+    }
+
+    private System.Collections.IEnumerator JoinAndGoToSelect()
+    {
+        yield return new WaitForSeconds(1.5f);
+        Destroy(gameObject);
+        UnityEngine.SceneManagement.SceneManager.LoadScene("CharacterSelect");
     }
 
     private static TextMeshProUGUI CreateLabel(Transform parent, string name, string text, Vector2 anchoredPos, Vector2 size, float fontSize, Color color)
