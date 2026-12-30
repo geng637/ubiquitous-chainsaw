@@ -9,10 +9,9 @@ using UnityEngine.UI;
 public class ModeSelectScreenController : MonoBehaviour
 {
     public const string SceneName = "ModeSelectScreen";
-    public const string StartSceneName = "SampleScene";
+    public const string StartSceneName = "ModeSelectScreen";
     public const string CharacterSelectSceneName = "CharacterSelect";
     public const string LeaderboardSceneName = "LeaderboardScreen";
-    public const string PvesceneName = "双人PVE";
 
     private void Start()
     {
@@ -73,15 +72,6 @@ public class ModeSelectScreenController : MonoBehaviour
     public void BackToModeSelect()
     {
         SceneJumpController.JumpToScene(SceneName);
-    }
-
-    /// <summary>双人 PVE 选人完成后点「开始」：进入双人 2v1 战斗场景。</summary>
-    public void StartPveBattle()
-    {
-        Debug.Log("[双人PVE] 进入 2v1 战斗");
-        BattleRunState.CoopMode = true;
-        // 复用 NormalStage 战斗场景，由 CoopBattleScreen 接管渲染 2 玩家 vs 1 怪物
-        SceneJumpController.JumpToScene("NormalStage");
     }
 
     private void SelectMode(string mode)

@@ -164,16 +164,6 @@ public class CharacterSelectNextButton : MonoBehaviour
                 return;
         }
 
-        // 如果是从双人 PVE 跳转过来的 → 跳回双人 PVE 场景，不创建对局
-        if (PveRunState.PendingSlot >= 0)
-        {
-            PveRunState.SelectedCharacterName = charName;
-            PveRunState.SelectedCharacterSpritePath = spritePath;
-            Debug.Log("[CharacterSelectNextButton] 双人PVE模式：返回双人PVE，角色=" + charName);
-            SceneManager.LoadScene("双人PVE");
-            return;
-        }
-
         // 联机房间模式：点「确定」先校验角色未被队友占用，再提交到服务端并进入 2v1 战斗
         if (BattleRunState.CoopMode)
         {
@@ -380,16 +370,5 @@ public class CharacterSelectNextButton : MonoBehaviour
         }
         _statusText.text = message ?? string.Empty;
         _statusText.gameObject.SetActive(!string.IsNullOrEmpty(message));
-    }
-
-    /// <summary>双人PVE 模式下的返回按钮 → 回到双人PVE（不保存选中角色）</summary>
-    public void BackToPveLobby()
-    {
-        if (PveRunState.PendingSlot >= 0)
-        {
-            Debug.Log("[CharacterSelectNextButton] 双人PVE模式：返回双人PVE大厅（未选中角色）");
-            PveRunState.PendingSlot = -1;
-            SceneManager.LoadScene("双人PVE");
-        }
     }
 }

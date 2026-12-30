@@ -29,7 +29,4 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/ModeSelectScreen.unity
     guid: 3f7615cdcd9d46248943e7cf4e02ab19
-  - enabled: 1
-    path: "Assets/Scenes/\u53CC\u4EBAPVE.unity"
-    guid: 737333cf617a61a43b16c89ed25d6e18
   m_configObjects: {}

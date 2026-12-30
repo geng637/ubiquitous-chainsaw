@@ -123,20 +123,19 @@ public class CoopBattleScreen : MonoBehaviour
         RuntimeAnimatorController charCtrl = FindController("角色立绘");
         RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘：提灯人（缇亚）移到红圈处（窗户/石堆前），钥鸦留在左侧原位，
-        // 两人上下斜向错开、水平互不重叠，血条位置保持不变。
-        // 提灯人·缇亚（P1）：中心 x=700、脚底落到 y=440（红圈底部石堆地面，高出钥鸦 320px 形成斜上方纵深），
-        // 高 480（宽约 328，区间约 536~864）：正好落在红圈内，与左侧钥鸦右侧（约 471）留空隙。
+        // 两名玩家立绘：缇亚移到右侧高处，钥鸦留在左侧低处，
+        // 两人水平拉开足够距离、上下斜向错开，完全不重叠。
+        // 缇亚（P1）：中心 x=950、脚底 y=440，高 480（宽约 328，区间约 786~1114）
         var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(700f, ArtBottomY + 320f), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 480f), true);
+            new Vector2(950f, ArtBottomY + 320f), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 480f), true);
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
-        // 钥鸦（P2）：留在左侧原位置，脚底贴地（y=120），中心 x=210
-        // （高 620，宽约 522，区间约 -51~471）：与提灯人左侧（约 536）不重叠。
+        // 钥鸦（P2）：留在左侧原位置偏左，脚底贴地（y=120），中心 x=80
+        // （高 620，宽约 522，区间约 -181~341）：与缇亚左侧（约 786）完全不重叠。
         var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(210f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 620f), true);
+            new Vector2(80f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 620f), true);
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
         // 怪物立绘（右侧，脚底贴地）
