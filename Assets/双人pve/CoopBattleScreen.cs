@@ -21,6 +21,10 @@ public class CoopBattleScreen : MonoBehaviour
     private const float CardHeight = 360f;
     private const float ArtHeight = 620f;
     private const float ArtBottomY = 120f;
+    // CharacterController 的 Idle/Attack/Hurt 片段都把锚点 x 写死为 460。
+    // 联机双人不能直接把立绘摆在 Canvas 根节点上，否则动画会把两人都拉回 x=460 重叠；
+    // 这里用一个零尺寸槽位承担真实站位，子立绘保留动画的原始坐标 460 作为基准。
+    private const float CharacterAnimationBaseX = 460f;
     private const float HitFrameDelay = 0.3f;
     private const float HurtDelay = 0.05f;
     private const float EventGap = 0.1f;
@@ -130,19 +134,23 @@ public class CoopBattleScreen : MonoBehaviour
         RuntimeAnimatorController charCtrl = FindController("角色立绘");
         RuntimeAnimatorController monsterCtrl = FindController("敌人立绘");
 
-        // 两名玩家立绘：钥鸦在左侧，缇亚在右侧，完全分开不重叠。
-        // 参考分辨率 1920×1080，Canvas 左下角为原点。
-        // 钥鸦（P2）：中心 x=300、脚底 y=120，高 560（宽约 472，区间约 64~536）
-        var p2Art = CreateImage("玩家2立绘", root, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
+        // 两名玩家立绘：钥鸦在左侧，缇亚在中间偏左，怪物在右侧，三者各自留出空隙。
+        // 参考分辨率 1920×1080，Canvas 左下角为原点，立绘脚底统一在 y=120。
+        // 每个立绘先放进零尺寸槽位，槽位承担真实站位；立绘本身保持动画片段写死的 x=460，
+        // 这样呼吸/攻击/受击动画只会在各自槽位内位移，不会把两个人重新叠到一起。
+        // 钥鸦（P2）：中心 x=260、高 560，宽约 472，区间约 24~496。
+        var p2Slot = CreateCharacterSlot(root, "玩家2立绘槽位", 260f);
+        var p2Art = CreateImage("玩家2立绘", p2Slot, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(300f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
+            new Vector2(CharacterAnimationBaseX, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
-        // 缇亚（P1）：中心 x=1300、脚底 y=120，高 560（宽约 384，区间约 1108~1492）
-        // 与钥鸦右侧（约 536）间距 572，完全不重叠。
-        var p1Art = CreateImage("玩家1立绘", root, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
+        // 缇亚（P1）：中心 x=810、高 560，宽约 382，区间约 619~1001。
+        // 与钥鸦右侧（约 496）间距约 123，与右侧怪物（最宽时左缘约 1129）也留有约 128 的空隙。
+        var p1Slot = CreateCharacterSlot(root, "玩家1立绘槽位", 810f);
+        var p1Art = CreateImage("玩家1立绘", p1Slot, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(1300f, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 560f), true);
+            new Vector2(CharacterAnimationBaseX, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 560f), true);
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
         // 怪物立绘（右侧，脚底贴地）
@@ -782,6 +790,23 @@ public class CoopBattleScreen : MonoBehaviour
         var text = CreateLabel(img.transform, "标签", label, Vector2.zero, size, 30f, Color.white);
         text.raycastTarget = false;
         return btn;
+    }
+
+    /// <summary>
+    /// 创建角色动画槽位：槽位本身是零尺寸的定位点，子立绘仍按动画片段中的 x=460 摆放。
+    /// 槽位的 x = 角色实际中心 x - 460，因此动画播放时角色会围绕实际站位做前冲/击退。
+    /// </summary>
+    private RectTransform CreateCharacterSlot(Transform parent, string name, float centerX)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.zero;
+        rt.pivot = Vector2.zero;
+        rt.anchoredPosition = new Vector2(centerX - CharacterAnimationBaseX, 0f);
+        rt.sizeDelta = Vector2.zero;
+        return rt;
     }
 
     private RectTransform CreateRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax,
