@@ -14,6 +14,7 @@ using UnityEngine.UI;
 /// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
 /// - 两名玩家血条上下排布都显示（血量/能量/格挡），手牌只显示本机玩家（由 BattleRunState.Character 决定）；
 /// - 右上角为总卡组/设置，左下角为抽牌堆，右下角为弃牌堆与结束回合箭头，均有对应的点击事件；
+/// - 设置面板与闯关/无限一致，提供音量设置、退出、继续战斗；怪物血条跟随在怪物头顶；
 /// - 胜利后结束页提供「继续」（开启下一轮，随机怪物且更强）与「结束」（回到模式选择界面）两个按钮。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
@@ -35,7 +36,8 @@ public class CoopBattleScreen : MonoBehaviour
     // 怪物片段把 anchoredPosition.x 写死为 -470；用槽位把整只怪物再向右移 80。
     private const float EnemyAnimationBaseX = -470f;
     private const float EnemyShiftRight = 80f;
-    private const float EnemyBarAnchorX = EnemyAnimationBaseX + EnemyShiftRight;
+    // 怪物血条中心到立绘顶部的距离（血条高 44，留 12px 空隙）。
+    private const float EnemyHpBarHeadGap = 34f;
     private const float HitFrameDelay = 0.3f;
     private const float HurtDelay = 0.05f;
     private const float EventGap = 0.1f;
@@ -58,6 +60,7 @@ public class CoopBattleScreen : MonoBehaviour
     private RectTransform _handRoot;
     private RectTransform _p1Slot, _p2Slot;
     private RectTransform _p1ArtRect, _p2ArtRect;
+    private RectTransform _enemyBarRect;
     private TMP_Text _deckCountText, _drawCountText, _discardCountText;
     private GameObject _pilePanel, _settingsPanel;
     private RectTransform _pileCardRoot;
@@ -218,9 +221,10 @@ public class CoopBattleScreen : MonoBehaviour
             }
         }
 
-        // 顶部：怪物血条与名称（不显示怪物意图）
-        var enemyBar = CreateHpBar(root, "怪物血条", new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(EnemyBarAnchorX, -60f), new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
+        // 怪物血条与名称：不固定到屏幕顶部，由 LateUpdate 跟着怪物立绘头顶移动
+        var enemyBar = CreateHpBar(root, "怪物血条", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
+        _enemyBarRect = enemyBar.rectTransform;
         _enemyNameText = CreateLabel(enemyBar.rectTransform, "怪物名", enemyConfig.Name,
             new Vector2(0f, 32f), new Vector2(360f, 32f), 24f, new Color(1f, 0.55f, 0.45f));
 
@@ -230,12 +234,12 @@ public class CoopBattleScreen : MonoBehaviour
 
         // 右上角：总卡组 / 设置（与单机闯关布局一致）
         Button deckButton = CreateIconButton(root, "卡组按钮", _content.deckIcon,
-            new Vector2(1f, 1f), new Vector2(-116f, -30f), new Vector2(60f, 60f), new Vector2(1f, 1f),
+            new Vector2(1f, 1f), new Vector2(-132f, -30f), new Vector2(88f, 88f), new Vector2(1f, 1f),
             true, out _deckCountText);
         if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
 
         Button settingsButton = CreateIconButton(root, "设置按钮", _content.settingsIcon,
-            new Vector2(1f, 1f), new Vector2(-36f, -30f), new Vector2(64f, 64f), new Vector2(1f, 1f),
+            new Vector2(1f, 1f), new Vector2(-30f, -28f), new Vector2(88f, 88f), new Vector2(1f, 1f),
             false, out _);
         if (settingsButton != null) settingsButton.onClick.AddListener(ToggleSettings);
 
@@ -245,24 +249,24 @@ public class CoopBattleScreen : MonoBehaviour
         if (endTurnSprite != null)
         {
             endTurn = CreateIconButton(root, "联机结束回合按钮", endTurnSprite,
-                new Vector2(1f, 0f), new Vector2(-80f, 210f), new Vector2(220f, 86f), new Vector2(1f, 0.5f),
+                new Vector2(1f, 0f), new Vector2(-80f, 225f), new Vector2(280f, 110f), new Vector2(1f, 0.5f),
                 false, out _);
         }
         else
         {
             endTurn = CreateButton(root, "联机结束回合按钮", "结束回合", new Vector2(1f, 0f),
-                new Vector2(-140f, 210f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
+                new Vector2(-140f, 230f), new Vector2(320f, 104f), new Color(0.55f, 0.34f, 0.14f, 1f));
         }
         if (endTurn != null) endTurn.onClick.AddListener(RequestEndTurn);
 
         // 左下角抽牌堆 / 右下角弃牌堆（与单机闯关布局一致）
         Button drawPileButton = CreateIconButton(root, "抽牌堆按钮", _content.drawPileIcon,
-            new Vector2(0f, 0f), new Vector2(250f, 96f), new Vector2(84f, 84f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 0f), new Vector2(250f, 100f), new Vector2(112f, 112f), new Vector2(0.5f, 0.5f),
             true, out _drawCountText);
         if (drawPileButton != null) drawPileButton.onClick.AddListener(OpenDrawPile);
 
         Button discardPileButton = CreateIconButton(root, "弃牌堆按钮", _content.discardPileIcon,
-            new Vector2(1f, 0f), new Vector2(-250f, 96f), new Vector2(84f, 84f), new Vector2(0.5f, 0.5f),
+            new Vector2(1f, 0f), new Vector2(-250f, 100f), new Vector2(112f, 112f), new Vector2(0.5f, 0.5f),
             true, out _discardCountText);
         if (discardPileButton != null) discardPileButton.onClick.AddListener(OpenDiscardPile);
 
@@ -278,6 +282,7 @@ public class CoopBattleScreen : MonoBehaviour
         // 结果面板
         _resultPanel = CreateResultPanel(root);
 
+        PositionEnemyBarAboveHead();
         RefreshAll();
 
         if (_isSynced && !_syncPollStarted)
@@ -295,6 +300,18 @@ public class CoopBattleScreen : MonoBehaviour
     {
         ApplyCharacterSlotMotion(_p2Slot, _p2ArtRect, Player2CenterX);
         ApplyCharacterSlotMotion(_p1Slot, _p1ArtRect, Player1CenterX);
+        PositionEnemyBarAboveHead();
+    }
+
+    /// <summary>把怪物血条和名字固定到怪物立绘当前头顶，攻击/受击缩放时也跟随。</summary>
+    private void PositionEnemyBarAboveHead()
+    {
+        if (_enemyBarRect == null || _enemyArtImage == null) return;
+        var parent = _enemyBarRect.parent as RectTransform;
+        if (parent == null) return;
+
+        Bounds artBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(parent, _enemyArtImage.rectTransform);
+        _enemyBarRect.anchoredPosition = new Vector2(artBounds.center.x, artBounds.max.y + EnemyHpBarHeadGap);
     }
 
     private void ApplyCharacterSlotMotion(RectTransform slot, RectTransform art, float centerX)
@@ -315,6 +332,7 @@ public class CoopBattleScreen : MonoBehaviour
     private void Update()
     {
         if (_resultPanel != null && _resultPanel.activeSelf) return;
+        if (AudioSettingsPanel.IsOpen) return;
 
         bool pileOpen = _pilePanel != null && _pilePanel.activeSelf;
         bool settingsOpen = _settingsPanel != null && _settingsPanel.activeSelf;
@@ -478,7 +496,7 @@ public class CoopBattleScreen : MonoBehaviour
         panelGo.SetActive(false);
     }
 
-    /// <summary>暂停设置面板：继续战斗 / 退出并返回模式选择。</summary>
+    /// <summary>暂停设置面板：与闯关/无限一致，提供音量设置、退出、继续战斗。</summary>
     private void CreateSettingsPanel(RectTransform root)
     {
         var panelGo = new GameObject("联机设置面板", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -491,18 +509,22 @@ public class CoopBattleScreen : MonoBehaviour
 
         var frame = CreateImage("设置框", panelGo.transform, null, new Color(0.18f, 0.13f, 0.09f, 0.98f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            Vector2.zero, new Vector2(760f, 460f), false);
+            Vector2.zero, new Vector2(760f, 600f), false);
 
-        CreateLabel(frame.rectTransform, "设置标题", "设置", new Vector2(0f, 140f),
+        CreateLabel(frame.rectTransform, "设置标题", "暂停", new Vector2(0f, 190f),
             new Vector2(600f, 80f), 44f, new Color(1f, 0.90f, 0.62f));
 
-        var resumeButton = CreateButton(frame.transform, "继续按钮", "继续", new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 35f), new Vector2(300f, 72f), new Color(0.24f, 0.5f, 0.28f, 1f));
-        resumeButton.onClick.AddListener(ToggleSettings);
+        var volumeButton = CreateButton(frame.transform, "音量设置按钮", "音量设置", new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 60f), new Vector2(380f, 84f), new Color(0.35f, 0.22f, 0.14f, 1f));
+        volumeButton.onClick.AddListener(AudioSettingsPanel.Show);
 
-        var exitButton = CreateButton(frame.transform, "退出按钮", "退出战斗", new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -65f), new Vector2(300f, 72f), new Color(0.45f, 0.3f, 0.16f, 1f));
+        var exitButton = CreateButton(frame.transform, "退出按钮", "退出", new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -40f), new Vector2(380f, 84f), new Color(0.45f, 0.3f, 0.16f, 1f));
         exitButton.onClick.AddListener(ReturnToModeSelect);
+
+        var resumeButton = CreateButton(frame.transform, "继续按钮", "继续战斗", new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -140f), new Vector2(380f, 84f), new Color(0.24f, 0.5f, 0.28f, 1f));
+        resumeButton.onClick.AddListener(ToggleSettings);
 
         _settingsPanel = panelGo;
         panelGo.SetActive(false);
@@ -1152,12 +1174,12 @@ public class CoopBattleScreen : MonoBehaviour
         rt.anchorMin = Vector2.zero;
         rt.anchorMax = Vector2.one;
         rt.offsetMin = Vector2.zero;
-        rt.offsetMax = new Vector2(-8f, -4f);
+        rt.offsetMax = new Vector2(-10f, -6f);
 
         var text = go.GetComponent<TextMeshProUGUI>();
         ApplyFont(text);
         text.text = "0";
-        text.fontSize = 24f;
+        text.fontSize = 32f;
         text.color = Color.white;
         text.alignment = TextAlignmentOptions.BottomRight;
         text.raycastTarget = false;
