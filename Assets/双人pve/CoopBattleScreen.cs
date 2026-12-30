@@ -13,6 +13,7 @@ using UnityEngine.UI;
 /// - 卡牌复用 BattleCardView（240x360 扇形排布、悬停放大、卡面自带费用/名称，不额外叠加文字）；
 /// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
 /// - 两名玩家血条上下排布都显示（血量/能量/格挡），手牌只显示本机玩家（由 BattleRunState.Character 决定）；
+/// - 右上角为总卡组/设置，左下角为抽牌堆，右下角为弃牌堆与结束回合箭头，均有对应的点击事件；
 /// - 胜利后结束页提供「继续」（开启下一轮，随机怪物且更强）与「结束」（回到模式选择界面）两个按钮。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
@@ -25,6 +26,16 @@ public class CoopBattleScreen : MonoBehaviour
     // 联机双人不能直接把立绘摆在 Canvas 根节点上，否则动画会把两人都拉回 x=460 重叠；
     // 这里用一个零尺寸槽位承担真实站位，子立绘保留动画的原始坐标 460 作为基准。
     private const float CharacterAnimationBaseX = 460f;
+    // 两个角色的实际站位中心（参考分辨率 1920×1080 的左下角坐标）。
+    private const float Player2CenterX = 320f;
+    private const float Player1CenterX = 780f;
+    // 角色片段里的前冲/击退位移按此比例保留：0 表示取消水平位移，
+    // 只保留起伏、缩放和闪白反馈，保证两人靠拢后攻击、受击也不会互相穿过。
+    private const float CoopHorizontalMotionScale = 0f;
+    // 怪物片段把 anchoredPosition.x 写死为 -470；用槽位把整只怪物再向右移 80。
+    private const float EnemyAnimationBaseX = -470f;
+    private const float EnemyShiftRight = 80f;
+    private const float EnemyBarAnchorX = EnemyAnimationBaseX + EnemyShiftRight;
     private const float HitFrameDelay = 0.3f;
     private const float HurtDelay = 0.05f;
     private const float EventGap = 0.1f;
@@ -45,6 +56,13 @@ public class CoopBattleScreen : MonoBehaviour
     private TMP_Text _p1EnergyText, _p2EnergyText, _p1BlockText, _p2BlockText;
     private TMP_Text _turnText, _enemyNameText;
     private RectTransform _handRoot;
+    private RectTransform _p1Slot, _p2Slot;
+    private RectTransform _p1ArtRect, _p2ArtRect;
+    private TMP_Text _deckCountText, _drawCountText, _discardCountText;
+    private GameObject _pilePanel, _settingsPanel;
+    private RectTransform _pileCardRoot;
+    private TMP_Text _pileTitleText;
+    private readonly List<GameObject> _pileViews = new List<GameObject>();
     private GameObject _resultPanel;
     private TMP_Text _resultTitle;
     private Button _continueBtn, _endBtn;
@@ -138,25 +156,31 @@ public class CoopBattleScreen : MonoBehaviour
         // 参考分辨率 1920×1080，Canvas 左下角为原点，立绘脚底统一在 y=120。
         // 每个立绘先放进零尺寸槽位，槽位承担真实站位；立绘本身保持动画片段写死的 x=460，
         // 这样呼吸/攻击/受击动画只会在各自槽位内位移，不会把两个人重新叠到一起。
-        // 钥鸦（P2）：中心 x=260、高 560，宽约 472，区间约 24~496。
-        var p2Slot = CreateCharacterSlot(root, "玩家2立绘槽位", 260f);
-        var p2Art = CreateImage("玩家2立绘", p2Slot, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
+        // 钥鸦（P2）：中心 x=320、高 560，宽约 472，区间约 84~556。
+        _p2Slot = CreateCharacterSlot(root, "玩家2立绘槽位", Player2CenterX);
+        var p2Art = CreateImage("玩家2立绘", _p2Slot, _content.GetCharacterArt(BattleCharacter.YaYa), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
             new Vector2(CharacterAnimationBaseX, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.YaYa), 560f), true);
+        _p2ArtRect = p2Art.rectTransform;
         _playerAnimators[1] = AttachAnimator(p2Art.gameObject, charCtrl);
 
-        // 缇亚（P1）：中心 x=810、高 560，宽约 382，区间约 619~1001。
-        // 与钥鸦右侧（约 496）间距约 123，与右侧怪物（最宽时左缘约 1129）也留有约 128 的空隙。
-        var p1Slot = CreateCharacterSlot(root, "玩家1立绘槽位", 810f);
-        var p1Art = CreateImage("玩家1立绘", p1Slot, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
+        // 缇亚（P1）：中心 x=780、高 560，宽约 382，区间约 589~971。
+        // 与钥鸦右侧（约 556）间距约 33，比上一版再靠近 20px。
+        // 右侧怪物整体右移 80 后，与缇亚之间仍有约 238 的空隙。
+        _p1Slot = CreateCharacterSlot(root, "玩家1立绘槽位", Player1CenterX);
+        var p1Art = CreateImage("玩家1立绘", _p1Slot, _content.GetCharacterArt(BattleCharacter.Tia), Color.white,
             new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0.5f, 0f),
             new Vector2(CharacterAnimationBaseX, ArtBottomY), FitArtSize(_content.GetCharacterArt(BattleCharacter.Tia), 560f), true);
+        _p1ArtRect = p1Art.rectTransform;
         _playerAnimators[0] = AttachAnimator(p1Art.gameObject, charCtrl);
 
-        // 怪物立绘（右侧，脚底贴地）
-        var enemyArt = CreateImage("怪物立绘", root, enemyConfig.Art, Color.white,
+        // 怪物立绘（右侧，脚底贴地）。怪物动画把 x 写死为 -470，
+        // 所以用向右偏移 80 的拉伸槽位承接真实站位，立绘本身仍保持动画的原始坐标。
+        var enemySlot = CreateRect("怪物立绘槽位", root, Vector2.zero, Vector2.one,
+            new Vector2(EnemyShiftRight, 0f), Vector2.zero);
+        var enemyArt = CreateImage("怪物立绘", enemySlot, enemyConfig.Art, Color.white,
             new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(-470f, ArtBottomY), FitArtSize(enemyConfig.Art), true);
+            new Vector2(EnemyAnimationBaseX, ArtBottomY), FitArtSize(enemyConfig.Art), true);
         _enemyArtImage = enemyArt;
         _enemyAnimator = AttachAnimator(enemyArt.gameObject, monsterCtrl);
 
@@ -196,7 +220,7 @@ public class CoopBattleScreen : MonoBehaviour
 
         // 顶部：怪物血条与名称（不显示怪物意图）
         var enemyBar = CreateHpBar(root, "怪物血条", new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(-470f, -60f), new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
+            new Vector2(EnemyBarAnchorX, -60f), new Vector2(380f, 44f), out _enemyHpFill, out _enemyHpText);
         _enemyNameText = CreateLabel(enemyBar.rectTransform, "怪物名", enemyConfig.Name,
             new Vector2(0f, 32f), new Vector2(360f, 32f), 24f, new Color(1f, 0.55f, 0.45f));
 
@@ -204,15 +228,52 @@ public class CoopBattleScreen : MonoBehaviour
         _turnText = CreateLabel(root, "回合文本", "", new Vector2(0f, 1f), new Vector2(1050f, -60f), new Vector2(300f, 44f), 28f,
             new Color(0.95f, 0.9f, 0.75f));
 
-        // 结束回合按钮
-        var endTurn = CreateButton(root, "结束回合", "结束回合", new Vector2(1f, 0f),
-            new Vector2(-140f, 210f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
-        endTurn.onClick.AddListener(RequestEndTurn);
+        // 右上角：总卡组 / 设置（与单机闯关布局一致）
+        Button deckButton = CreateIconButton(root, "卡组按钮", _content.deckIcon,
+            new Vector2(1f, 1f), new Vector2(-116f, -30f), new Vector2(60f, 60f), new Vector2(1f, 1f),
+            true, out _deckCountText);
+        if (deckButton != null) deckButton.onClick.AddListener(OpenDeckPile);
+
+        Button settingsButton = CreateIconButton(root, "设置按钮", _content.settingsIcon,
+            new Vector2(1f, 1f), new Vector2(-36f, -30f), new Vector2(64f, 64f), new Vector2(1f, 1f),
+            false, out _);
+        if (settingsButton != null) settingsButton.onClick.AddListener(ToggleSettings);
+
+        // 结束回合：复用单机场景的箭头按钮图，找不到时退回文字按钮
+        Sprite endTurnSprite = FindSpriteInScene("结束回合按钮");
+        Button endTurn;
+        if (endTurnSprite != null)
+        {
+            endTurn = CreateIconButton(root, "联机结束回合按钮", endTurnSprite,
+                new Vector2(1f, 0f), new Vector2(-80f, 210f), new Vector2(220f, 86f), new Vector2(1f, 0.5f),
+                false, out _);
+        }
+        else
+        {
+            endTurn = CreateButton(root, "联机结束回合按钮", "结束回合", new Vector2(1f, 0f),
+                new Vector2(-140f, 210f), new Vector2(280f, 90f), new Color(0.55f, 0.34f, 0.14f, 1f));
+        }
+        if (endTurn != null) endTurn.onClick.AddListener(RequestEndTurn);
+
+        // 左下角抽牌堆 / 右下角弃牌堆（与单机闯关布局一致）
+        Button drawPileButton = CreateIconButton(root, "抽牌堆按钮", _content.drawPileIcon,
+            new Vector2(0f, 0f), new Vector2(250f, 96f), new Vector2(84f, 84f), new Vector2(0.5f, 0.5f),
+            true, out _drawCountText);
+        if (drawPileButton != null) drawPileButton.onClick.AddListener(OpenDrawPile);
+
+        Button discardPileButton = CreateIconButton(root, "弃牌堆按钮", _content.discardPileIcon,
+            new Vector2(1f, 0f), new Vector2(-250f, 96f), new Vector2(84f, 84f), new Vector2(0.5f, 0.5f),
+            true, out _discardCountText);
+        if (discardPileButton != null) discardPileButton.onClick.AddListener(OpenDiscardPile);
 
         // 只显示本机玩家的一行手牌（位置、扇形排布与其他模式一致）
         _handRoot = CreateRect("手牌区", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
             new Vector2(0f, 30f), new Vector2(1500f, 320f));
         _handRoot.pivot = new Vector2(0.5f, 0f);
+
+        // 牌堆查看面板与暂停设置面板（都建在结果面板之前，结果面板始终最上层）
+        CreatePilePanel(root);
+        CreateSettingsPanel(root);
 
         // 结果面板
         _resultPanel = CreateResultPanel(root);
@@ -224,6 +285,260 @@ public class CoopBattleScreen : MonoBehaviour
             _syncPollStarted = true;
             StartCoroutine(PollRoomActionsRoutine());
         }
+    }
+
+    /// <summary>
+    /// 动画在 Update 之后写入立绘的 anchoredPosition.x，这里在 LateUpdate 反向移动槽位，
+    /// 把角色片段里的前冲/击退位移缩放到 CoopHorizontalMotionScale，避免靠近站位时动作期间重叠。
+    /// </summary>
+    private void LateUpdate()
+    {
+        ApplyCharacterSlotMotion(_p2Slot, _p2ArtRect, Player2CenterX);
+        ApplyCharacterSlotMotion(_p1Slot, _p1ArtRect, Player1CenterX);
+    }
+
+    private void ApplyCharacterSlotMotion(RectTransform slot, RectTransform art, float centerX)
+    {
+        if (slot == null || art == null) return;
+
+        // art.anchoredPosition.x 是动画片段写入的绝对值（Idle=460，Attack 最高 540，Hurt 最低 410）。
+        // 这里只读取、不改写 art.x，所以即使某一帧 Animator 没更新，重复计算也会得到同一个槽位位置。
+        float animatedDeltaX = art.anchoredPosition.x - CharacterAnimationBaseX;
+        slot.anchoredPosition = new Vector2(
+            centerX - CharacterAnimationBaseX - animatedDeltaX * (1f - CoopHorizontalMotionScale), 0f);
+    }
+
+    /// <summary>
+    /// 联机界面的键盘快捷操作：Esc 关闭牌堆 / 开关设置，空格结束回合。
+    /// 面板打开时屏蔽战斗快捷键，避免误操作。
+    /// </summary>
+    private void Update()
+    {
+        if (_resultPanel != null && _resultPanel.activeSelf) return;
+
+        bool pileOpen = _pilePanel != null && _pilePanel.activeSelf;
+        bool settingsOpen = _settingsPanel != null && _settingsPanel.activeSelf;
+
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (pileOpen) ClosePilePanel();
+            else if (_settingsPanel != null) ToggleSettings();
+            return;
+        }
+
+        if (pileOpen || settingsOpen) return;
+        if (Input.GetKeyDown(KeyCode.Space)) RequestEndTurn();
+    }
+
+    private CoopBattleSession.CoopPlayer GetLocalPlayer()
+    {
+        return _session != null ? _session.GetPlayer(_localPlayerIndex) : null;
+    }
+
+    /// <summary>总卡组：本机玩家的抽牌堆 + 手牌 + 弃牌堆。</summary>
+    private void OpenDeckPile()
+    {
+        CoopBattleSession.CoopPlayer local = GetLocalPlayer();
+        if (local == null) return;
+
+        var all = new List<CardInstance>(local.DrawPile);
+        all.AddRange(local.Hand);
+        all.AddRange(local.DiscardPile);
+        ShowPile("总卡组", all);
+    }
+
+    /// <summary>抽牌堆：本机玩家当前还能抽到的卡牌。</summary>
+    private void OpenDrawPile()
+    {
+        CoopBattleSession.CoopPlayer local = GetLocalPlayer();
+        if (local == null) return;
+        ShowPile("剩余卡牌", local.DrawPile);
+    }
+
+    /// <summary>弃牌堆：本机玩家本回合已经打出的卡牌。</summary>
+    private void OpenDiscardPile()
+    {
+        CoopBattleSession.CoopPlayer local = GetLocalPlayer();
+        if (local == null) return;
+        ShowPile("已打出卡牌", local.DiscardPile);
+    }
+
+    private void ShowPile(string title, List<CardInstance> cards)
+    {
+        if (_pilePanel == null) return;
+        if (_settingsPanel != null) _settingsPanel.SetActive(false);
+        if (_pileTitleText != null)
+            _pileTitleText.text = title + "（" + (cards != null ? cards.Count : 0) + " 张）";
+        RebuildPileCards(cards);
+        _pilePanel.SetActive(true);
+    }
+
+    private void ClosePilePanel()
+    {
+        if (_pilePanel != null) _pilePanel.SetActive(false);
+    }
+
+    private void ToggleSettings()
+    {
+        if (_settingsPanel == null) return;
+        if (_settingsPanel.activeSelf)
+        {
+            _settingsPanel.SetActive(false);
+            return;
+        }
+        if (_pilePanel != null) _pilePanel.SetActive(false);
+        _settingsPanel.SetActive(true);
+    }
+
+    /// <summary>牌堆面板：全屏遮罩 + 可滚动卡牌网格 + 关闭按钮。</summary>
+    private void CreatePilePanel(RectTransform root)
+    {
+        var panelGo = new GameObject("联机牌堆面板", typeof(RectTransform));
+        panelGo.transform.SetParent(root, false);
+        var panelRt = (RectTransform)panelGo.transform;
+        Stretch(panelRt);
+
+        // 遮罩与选项框是兄弟节点：点到选项框不会冒泡成「点遮罩关闭」。
+        var backdropGo = new GameObject("遮罩", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        backdropGo.transform.SetParent(panelGo.transform, false);
+        Stretch((RectTransform)backdropGo.transform);
+
+        var backdropImage = backdropGo.GetComponent<Image>();
+        backdropImage.color = new Color(0f, 0f, 0f, 0.62f);
+        backdropImage.raycastTarget = true;
+
+        var backdropButton = backdropGo.GetComponent<Button>();
+        backdropButton.transition = Selectable.Transition.None;
+        backdropButton.targetGraphic = backdropImage;
+        backdropButton.onClick.AddListener(ClosePilePanel);
+
+        var frame = CreateImage("选项框", panelGo.transform, null, new Color(0.18f, 0.13f, 0.09f, 0.98f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(1500f, 740f), false);
+        frame.raycastTarget = true;
+
+        _pileTitleText = CreateLabel(frame.rectTransform, "标题", "卡牌", new Vector2(0f, 250f),
+            new Vector2(800f, 60f), 40f, new Color(1f, 0.90f, 0.62f));
+
+        var closeButton = CreateButton(frame.transform, "关闭", "关闭", new Vector2(0.5f, 0.5f),
+            new Vector2(556f, 250f), new Vector2(130f, 64f), new Color(0.52f, 0.20f, 0.16f, 1f));
+        closeButton.onClick.AddListener(ClosePilePanel);
+
+        var scrollGo = new GameObject("Scroll", typeof(RectTransform), typeof(ScrollRect));
+        scrollGo.transform.SetParent(frame.transform, false);
+        var scrollRt = scrollGo.GetComponent<RectTransform>();
+        scrollRt.anchorMin = new Vector2(0.5f, 0.5f);
+        scrollRt.anchorMax = new Vector2(0.5f, 0.5f);
+        scrollRt.pivot = new Vector2(0.5f, 0.5f);
+        scrollRt.anchoredPosition = new Vector2(0f, -40f);
+        scrollRt.sizeDelta = new Vector2(1280f, 520f);
+
+        var scroll = scrollGo.GetComponent<ScrollRect>();
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 40f;
+
+        var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D));
+        viewportGo.transform.SetParent(scrollGo.transform, false);
+        var viewportRt = (RectTransform)viewportGo.transform;
+        viewportRt.anchorMin = Vector2.zero;
+        viewportRt.anchorMax = Vector2.one;
+        viewportRt.offsetMin = Vector2.zero;
+        viewportRt.offsetMax = Vector2.zero;
+        viewportRt.pivot = new Vector2(0f, 1f);
+
+        var viewportImage = viewportGo.GetComponent<Image>();
+        viewportImage.color = new Color(0f, 0f, 0f, 0.10f);
+        scroll.viewport = viewportRt;
+
+        var contentGo = new GameObject("Content", typeof(RectTransform));
+        contentGo.transform.SetParent(viewportGo.transform, false);
+        var contentRt = (RectTransform)contentGo.transform;
+        contentRt.anchorMin = new Vector2(0f, 1f);
+        contentRt.anchorMax = new Vector2(1f, 1f);
+        contentRt.pivot = new Vector2(0.5f, 1f);
+        contentRt.anchoredPosition = Vector2.zero;
+        contentRt.sizeDelta = Vector2.zero;
+
+        var grid = contentGo.AddComponent<GridLayoutGroup>();
+        grid.cellSize = new Vector2(190f, 262f);
+        grid.spacing = new Vector2(16f, 16f);
+        grid.padding = new RectOffset(20, 20, 20, 20);
+        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        grid.constraintCount = 6;
+        grid.childAlignment = TextAnchor.UpperLeft;
+
+        var fitter = contentGo.AddComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        scroll.content = contentRt;
+
+        _pilePanel = panelGo;
+        _pileCardRoot = contentRt;
+        panelGo.SetActive(false);
+    }
+
+    /// <summary>暂停设置面板：继续战斗 / 退出并返回模式选择。</summary>
+    private void CreateSettingsPanel(RectTransform root)
+    {
+        var panelGo = new GameObject("联机设置面板", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        panelGo.transform.SetParent(root, false);
+        Stretch((RectTransform)panelGo.transform);
+
+        var panelImage = panelGo.GetComponent<Image>();
+        panelImage.color = new Color(0f, 0f, 0f, 0.72f);
+        panelImage.raycastTarget = true;
+
+        var frame = CreateImage("设置框", panelGo.transform, null, new Color(0.18f, 0.13f, 0.09f, 0.98f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(760f, 460f), false);
+
+        CreateLabel(frame.rectTransform, "设置标题", "设置", new Vector2(0f, 140f),
+            new Vector2(600f, 80f), 44f, new Color(1f, 0.90f, 0.62f));
+
+        var resumeButton = CreateButton(frame.transform, "继续按钮", "继续", new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 35f), new Vector2(300f, 72f), new Color(0.24f, 0.5f, 0.28f, 1f));
+        resumeButton.onClick.AddListener(ToggleSettings);
+
+        var exitButton = CreateButton(frame.transform, "退出按钮", "退出战斗", new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -65f), new Vector2(300f, 72f), new Color(0.45f, 0.3f, 0.16f, 1f));
+        exitButton.onClick.AddListener(ReturnToModeSelect);
+
+        _settingsPanel = panelGo;
+        panelGo.SetActive(false);
+    }
+
+    private void RebuildPileCards(List<CardInstance> cards)
+    {
+        for (int i = 0; i < _pileViews.Count; i++)
+        {
+            if (_pileViews[i] == null) continue;
+            // 先摘出网格再销毁，避免同一帧内新旧卡牌同时占位
+            _pileViews[i].SetActive(false);
+            _pileViews[i].transform.SetParent(null, false);
+            Destroy(_pileViews[i]);
+        }
+        _pileViews.Clear();
+
+        if (_pileCardRoot == null || cards == null) return;
+
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var go = new GameObject("牌堆卡牌_" + (i + 1),
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.layer = _pileCardRoot.gameObject.layer;
+            go.transform.SetParent(_pileCardRoot, false);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = cards[i].Def.Art;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            _pileViews.Add(go);
+        }
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(_pileCardRoot);
+        var scroll = _pileCardRoot.GetComponentInParent<ScrollRect>();
+        if (scroll != null) scroll.verticalNormalizedPosition = 1f;
     }
 
     /// <summary>
@@ -441,6 +756,16 @@ public class CoopBattleScreen : MonoBehaviour
         return animator != null ? animator.runtimeAnimatorController : null;
     }
 
+    /// <summary>读取场景里已有按钮的图片（例如单机结束回合按钮的箭头图），找不到时返回 null。</summary>
+    private Sprite FindSpriteInScene(string objectName)
+    {
+        var go = GameObject.Find(objectName);
+        if (go == null) return null;
+        var image = go.GetComponent<Image>();
+        if (image == null) image = go.GetComponentInChildren<Image>(true);
+        return image != null ? image.sprite : null;
+    }
+
     private BattleCharacterAnimator AttachAnimator(GameObject go, RuntimeAnimatorController controller)
     {
         var animator = go.AddComponent<Animator>();
@@ -638,6 +963,13 @@ public class CoopBattleScreen : MonoBehaviour
 
         // 只显示本机玩家的手牌
         CoopBattleSession.CoopPlayer local = _session.GetPlayer(_localPlayerIndex);
+        if (local != null)
+        {
+            if (_deckCountText != null)
+                _deckCountText.text = (local.DrawPile.Count + local.Hand.Count + local.DiscardPile.Count).ToString();
+            if (_drawCountText != null) _drawCountText.text = local.DrawPile.Count.ToString();
+            if (_discardCountText != null) _discardCountText.text = local.DiscardPile.Count.ToString();
+        }
         RebuildHand(local);
     }
 
@@ -689,6 +1021,8 @@ public class CoopBattleScreen : MonoBehaviour
     private void HandleEnded(bool victory)
     {
         if (_resultPanel == null) return;
+        if (_pilePanel != null) _pilePanel.SetActive(false);
+        if (_settingsPanel != null) _settingsPanel.SetActive(false);
         _resultPanel.SetActive(true);
         _resultTitle.text = victory ? ("第 " + _round + " 轮 · 战斗胜利！") : "双人合作 · 战斗失败";
         _resultTitle.color = victory ? new Color(0.95f, 0.82f, 0.35f) : new Color(0.86f, 0.3f, 0.26f);
@@ -790,6 +1124,44 @@ public class CoopBattleScreen : MonoBehaviour
         var text = CreateLabel(img.transform, "标签", label, Vector2.zero, size, 30f, Color.white);
         text.raycastTarget = false;
         return btn;
+    }
+
+    /// <summary>图片按钮（卡组 / 设置 / 抽牌堆 / 弃牌堆 / 结束回合），可带右下角数量。</summary>
+    private Button CreateIconButton(Transform parent, string name, Sprite sprite, Vector2 anchor, Vector2 pos,
+        Vector2 size, Vector2 pivot, bool withCount, out TMP_Text countText)
+    {
+        countText = null;
+        if (sprite == null) return null;
+
+        var img = CreateImage(name, parent, sprite, Color.white, anchor, anchor, pivot, pos, size, true);
+        img.raycastTarget = true;
+
+        var btn = img.gameObject.AddComponent<Button>();
+        btn.targetGraphic = img;
+        btn.transition = Selectable.Transition.ColorTint;
+        if (withCount) countText = CreateCountLabel(img.transform);
+        return btn;
+    }
+
+    /// <summary>图片按钮右下角的数量文字，布局与单机闯关的牌堆数量一致。</summary>
+    private TMP_Text CreateCountLabel(Transform parent)
+    {
+        var go = new GameObject("数量", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = new Vector2(-8f, -4f);
+
+        var text = go.GetComponent<TextMeshProUGUI>();
+        ApplyFont(text);
+        text.text = "0";
+        text.fontSize = 24f;
+        text.color = Color.white;
+        text.alignment = TextAlignmentOptions.BottomRight;
+        text.raycastTarget = false;
+        return text;
     }
 
     /// <summary>
