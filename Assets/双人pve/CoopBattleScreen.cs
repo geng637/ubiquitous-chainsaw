@@ -13,7 +13,7 @@ using UnityEngine.UI;
 /// - 卡牌复用 BattleCardView（240x360 扇形排布、悬停放大、卡面自带费用/名称，不额外叠加文字）；
 /// - 立绘挂 Animator + BattleCharacterAnimator，复用场景中的角色/怪物 Animator Controller 与打击反馈；
 /// - 两名玩家血条上下排布都显示（血量/能量/格挡），手牌只显示本机玩家（由 BattleRunState.Character 决定）；
-/// - 胜利后结束页提供「继续」（重新开始下一关，怪物更强）与「返回」（回到模式选择界面）两个按钮。
+/// - 胜利后结束页提供「继续」（开启下一轮，随机怪物且更强）与「结束」（回到模式选择界面）两个按钮。
 /// </summary>
 public class CoopBattleScreen : MonoBehaviour
 {
@@ -46,7 +46,8 @@ public class CoopBattleScreen : MonoBehaviour
     private Button _continueBtn, _endBtn;
     private int _round = 1; // 当前轮次，胜利后点「继续」进入下一轮
     private List<CardDefinition> _deck1, _deck2;
-    private EnemyConfig _baseEnemyConfig;
+    private EnemyConfig[] _monsterTemplates; // 三种可选怪物（普通/精英/BOSS），每轮随机抽一只
+    private int _lastMonsterIndex = -1; // 上一轮抽到的怪物索引，避免相邻轮次重复
     private readonly List<GameObject> _handViews = new List<GameObject>();
 
     // ===== 联机同步（服务端动作流 + 确定性种子）=====
@@ -92,10 +93,16 @@ public class CoopBattleScreen : MonoBehaviour
         _syncSeed = StableSeed(BattleRunState.CoopRoomId);
         _lastAppliedSeq = 0;
 
-        _baseEnemyConfig = CardDatabase.CreateEnemy(BattleRunState.PendingNode, _content.monsterArts);
+        _monsterTemplates = new[]
+        {
+            CardDatabase.CreateEnemy(BattleNodeType.Normal, _content.monsterArts),
+            CardDatabase.CreateEnemy(BattleNodeType.Elite, _content.monsterArts),
+            CardDatabase.CreateEnemy(BattleNodeType.Boss, _content.monsterArts)
+        };
+        _lastMonsterIndex = -1;
         _deck1 = CardDatabase.BuildDeck(BattleCharacter.Tia, _content.GetCards(BattleCharacter.Tia));
         _deck2 = CardDatabase.BuildDeck(BattleCharacter.YaYa, _content.GetCards(BattleCharacter.YaYa));
-        EnemyConfig enemyConfig = MakeRoundEnemy(_baseEnemyConfig, _round);
+        EnemyConfig enemyConfig = MakeRoundEnemy(_round);
         CreateSession(enemyConfig);
 
         // 覆盖整个屏幕的独立 Canvas，sortingOrder 高于原有单人 UI
@@ -211,9 +218,31 @@ public class CoopBattleScreen : MonoBehaviour
         }
     }
 
-    /// <summary>按轮次生成怪物：第二轮起血量与伤害递增，形成连续挑战。</summary>
-    private EnemyConfig MakeRoundEnemy(EnemyConfig baseCfg, int round)
+    /// <summary>
+    /// 每一轮随机抽一只怪物（普通/精英/BOSS），并随轮次增强血量与伤害。
+    /// 联机时用「房间种子 + 轮次」派生确定性随机，保证两端抽到同一只；本地模式用系统随机。
+    /// </summary>
+    private EnemyConfig MakeRoundEnemy(int round)
     {
+        int count = _monsterTemplates != null ? _monsterTemplates.Length : 0;
+        if (count <= 0)
+            return CardDatabase.CreateEnemy(BattleRunState.PendingNode, _content.monsterArts);
+
+        int idx;
+        if (_isSynced)
+        {
+            // 两端同一房间、同一轮次得到相同索引，且 7919 与怪物数量互质，相邻轮次不会抽到同一只
+            var rng = new System.Random(unchecked(_syncSeed + round * 7919));
+            idx = ((rng.Next(count) % count) + count) % count;
+        }
+        else
+        {
+            idx = UnityEngine.Random.Range(0, count);
+        }
+        if (idx == _lastMonsterIndex) idx = (idx + 1) % count; // 避免连续两轮重复同一只
+        _lastMonsterIndex = idx;
+
+        EnemyConfig baseCfg = _monsterTemplates[idx];
         if (round <= 1) return baseCfg;
         int step = round - 1;
         return new EnemyConfig
@@ -372,7 +401,7 @@ public class CoopBattleScreen : MonoBehaviour
         }
     }
 
-    /// <summary>真正进入下一轮：继承血量、刷新更强的怪物（联机时由 nextRound 动作回放触发，两端同步）。</summary>
+    /// <summary>真正进入下一轮：继承血量、随机刷新更强怪物（联机时由 nextRound 动作回放触发，两端同步）。</summary>
     private void ContinueNextRound()
     {
         _animQueue.Clear(); // 清掉上一轮残留的动画事件
@@ -383,7 +412,7 @@ public class CoopBattleScreen : MonoBehaviour
         if (p1Hp <= 0) p1Hp = CardDatabase.GetCharacterMaxHp(BattleCharacter.Tia);
         if (p2Hp <= 0) p2Hp = CardDatabase.GetCharacterMaxHp(BattleCharacter.YaYa);
 
-        EnemyConfig nextEnemy = MakeRoundEnemy(_baseEnemyConfig, _round);
+        EnemyConfig nextEnemy = MakeRoundEnemy(_round);
         CreateSession(nextEnemy, p1Hp, p2Hp);
 
         if (_enemyNameText != null) _enemyNameText.text = nextEnemy.Name;
