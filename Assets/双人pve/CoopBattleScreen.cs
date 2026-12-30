@@ -68,8 +68,9 @@ public class CoopBattleScreen : MonoBehaviour
     private readonly List<GameObject> _pileViews = new List<GameObject>();
     private GameObject _resultPanel;
     private TMP_Text _resultTitle;
-    private Button _continueBtn, _endBtn;
+    private Button _continueBtn, _endBtn, _restartBtn;
     private int _round = 1; // 当前轮次，胜利后点「继续」进入下一轮
+    private EnemyConfig _currentEnemy; // 当前轮怪物配置，供「重新开始」满血重打本轮
     private List<CardDefinition> _deck1, _deck2;
     private EnemyConfig[] _monsterTemplates; // 三种可选怪物（普通/精英/BOSS），每轮随机抽一只
     private int _lastMonsterIndex = -1; // 上一轮抽到的怪物索引，避免相邻轮次重复
@@ -128,6 +129,7 @@ public class CoopBattleScreen : MonoBehaviour
         _deck1 = CardDatabase.BuildDeck(BattleCharacter.Tia, _content.GetCards(BattleCharacter.Tia));
         _deck2 = CardDatabase.BuildDeck(BattleCharacter.YaYa, _content.GetCards(BattleCharacter.YaYa));
         EnemyConfig enemyConfig = MakeRoundEnemy(_round);
+        _currentEnemy = enemyConfig;
         CreateSession(enemyConfig);
 
         // 覆盖整个屏幕的独立 Canvas，sortingOrder 高于原有单人 UI
@@ -730,6 +732,9 @@ public class CoopBattleScreen : MonoBehaviour
                 if (!_session.BattleEnded) return; // 仅在战斗已结束时才推进下一轮
                 ContinueNextRound();
                 break;
+            case "restart":
+                RestartCurrentRound();
+                break;
         }
     }
 
@@ -746,19 +751,38 @@ public class CoopBattleScreen : MonoBehaviour
         }
     }
 
-    /// <summary>真正进入下一轮：继承血量、随机刷新更强怪物（联机时由 nextRound 动作回放触发，两端同步）。</summary>
+    /// <summary>失败后点「重新开始」：联机模式提交 restart 动作让两端一起满血重打本轮；本地模式直接执行。</summary>
+    private void RequestRestartCurrentRound()
+    {
+        if (_isSynced)
+        {
+            SubmitAction("restart", _localPlayerIndex, -1);
+        }
+        else
+        {
+            RestartCurrentRound();
+        }
+    }
+
+    /// <summary>满血重打当前轮：双方生命/能量/格挡/牌库全部重置，轮次与怪物不变（联机由动作回放两端同步）。</summary>
+    private void RestartCurrentRound()
+    {
+        _animQueue.Clear(); // 清掉上一轮残留的动画事件
+        EnemyConfig enemy = _currentEnemy != null ? _currentEnemy : MakeRoundEnemy(_round);
+        CreateSession(enemy); // 不传血量 → 双方恢复角色满血
+        if (_resultPanel != null) _resultPanel.SetActive(false);
+        RefreshAll();
+    }
+
+    /// <summary>真正进入下一轮：双方血条重置回满、随机刷新更强怪物（联机时由 nextRound 动作回放触发，两端同步）。</summary>
     private void ContinueNextRound()
     {
         _animQueue.Clear(); // 清掉上一轮残留的动画事件
         _round++;
-        int p1Hp = _session.Player1.Combatant.Hp;
-        int p2Hp = _session.Player2.Combatant.Hp;
-        // 至少保留 1 点血量，避免倒下的玩家无法继续
-        if (p1Hp <= 0) p1Hp = CardDatabase.GetCharacterMaxHp(BattleCharacter.Tia);
-        if (p2Hp <= 0) p2Hp = CardDatabase.GetCharacterMaxHp(BattleCharacter.YaYa);
 
         EnemyConfig nextEnemy = MakeRoundEnemy(_round);
-        CreateSession(nextEnemy, p1Hp, p2Hp);
+        _currentEnemy = nextEnemy;
+        CreateSession(nextEnemy); // 每轮重新开始，双方血量重置为满血
 
         if (_enemyNameText != null) _enemyNameText.text = nextEnemy.Name;
         if (_enemyArtImage != null && nextEnemy.Art != null)
@@ -877,11 +901,15 @@ public class CoopBattleScreen : MonoBehaviour
         title.rectTransform.anchoredPosition = new Vector2(0f, 110f);
         _resultTitle = title;
 
-        // 结束页两个按钮：左边「继续」重新开始下一关，右边「返回」回到模式选择界面
+        // 结束页两个按钮：胜利时左「继续」右「返回」；失败时左「重新开始」右「返回」
         // 锚点必须是屏幕中心 (0.5,0.5)，否则按钮会被摆到左下角、落在屏幕外看不见
         _continueBtn = CreateButton(panel.transform, "继续按钮", "继续", new Vector2(0.5f, 0.5f),
             new Vector2(-210f, -80f), new Vector2(360f, 96f), new Color(0.24f, 0.5f, 0.28f, 1f));
         _continueBtn.onClick.AddListener(RequestContinueNextRound);
+
+        _restartBtn = CreateButton(panel.transform, "重新开始按钮", "重新开始", new Vector2(0.5f, 0.5f),
+            new Vector2(-210f, -80f), new Vector2(360f, 96f), new Color(0.24f, 0.5f, 0.28f, 1f));
+        _restartBtn.onClick.AddListener(RequestRestartCurrentRound);
 
         _endBtn = CreateButton(panel.transform, "返回按钮", "返回", new Vector2(0.5f, 0.5f),
             new Vector2(210f, -80f), new Vector2(360f, 96f), new Color(0.45f, 0.3f, 0.16f, 1f));
@@ -1049,12 +1077,13 @@ public class CoopBattleScreen : MonoBehaviour
         _resultTitle.text = victory ? ("第 " + _round + " 轮 · 战斗胜利！") : "双人合作 · 战斗失败";
         _resultTitle.color = victory ? new Color(0.95f, 0.82f, 0.35f) : new Color(0.86f, 0.3f, 0.26f);
 
-        // 胜利显示「继续 / 返回」两个按钮；失败只显示居中的「返回」
+        // 胜利显示「继续 / 返回」；失败显示「重新开始 / 返回」
         if (_continueBtn != null) _continueBtn.gameObject.SetActive(victory);
+        if (_restartBtn != null) _restartBtn.gameObject.SetActive(!victory);
         if (_endBtn != null)
         {
             _endBtn.gameObject.SetActive(true);
-            _endBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(victory ? 210f : 0f, -80f);
+            _endBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(210f, -80f);
         }
         RefreshAll();
     }
